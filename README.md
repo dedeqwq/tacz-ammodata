@@ -25,7 +25,7 @@ TaCZ 的枪很好用，但**弹药管理**这一块基本是空白的：
 
 于是「背包里塞 120 发冲锋枪弹」变成「冲锋枪类存了 120 点」：
 省了背包空间，也有了清晰的升级成长线，还不用担心不同枪的口径对不上。
-
+|这里下载qwq | ✅ v1.0.0-beta | <https://github.com/dedeqwq/tacz-ammodata/releases> |
 ---
 
 ## 核心内容
@@ -109,7 +109,9 @@ TaCZ 的枪很好用，但**弹药管理**这一块基本是空白的：
 | Forge | 47.4.28+ | ✅ |
 | **TaCZ（永恒枪械工坊：零）** | **1.1.8+** | ✅ **必需** |
 | Cloth Config | 11+ | 可选（装了才有图形配置界面） |
-
+| 渠道 | 状态 | 链接 |
+| GitHub Releases | ✅ v1.0.0-beta | <https://github.com/dedeqwq/tacz-ammodata/releases> |
+| Modrinth | ⏳ 审核中 | 过审后补链接 |
 ### 关于 TaCZ 版本兼容
 
 本模组基于 **TaCZ 1.1.8** 开发与测试，对 `[1.1.8, )` 的版本范围做了声明。
