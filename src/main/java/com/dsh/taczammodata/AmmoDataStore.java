@@ -132,6 +132,24 @@ public final class AmmoDataStore {
         return get(player, c) >= amount;
     }
 
+    /**
+     * 2026-11-19：把所有类别的存量夹到当前上限。
+     *
+     * <p>用途：`capacityMultiplier` 调小之后（比如从 1.0 调到 0.5），
+     * 玩家表里存着的旧点数会超过新上限，HUD 会出现「800 / 400」这种不可能的显示。
+     * 每次登录 / 配置重载后调一次，把超出的部分削掉。
+     *
+     * <p>注意：这是**单向**的 —— 只削不补。倍率调大时不会自动免费发弹药。
+     */
+    public static void clampAllToCapacity(Player player) {
+        for (AmmoCategory c : AmmoCategory.values()) {
+            int max = capacity(player, c);
+            if (get(player, c) > max) {
+                amountMap(player, true).putInt(c.key(), max);
+            }
+        }
+    }
+
     // ==================== 批量 ====================
 
     /** 把所有类别的表都填满到各自上限（弹药台用） */

@@ -155,6 +155,11 @@ tasks.named('processResources', ProcessResources).configure {
     ]
     inputs.properties replaceProperties
 
+    // 2026-11-21：强制 UTF-8。Gradle 的 processResources 默认用平台编码（中文 Windows 是 GBK），
+    // 会让 mods.toml / lang 里的中文在打包时被写坏，游戏里显示成 ä¸­æ 这种乱码。
+    // gradle.properties 里的中文另外用 \uXXXX 转义（Java Properties 规范是 ISO-8859-1）。
+    filteringCharset = 'UTF-8'
+
     filesMatching(['META-INF/mods.toml', 'pack.mcmeta']) {
         expand replaceProperties + [project: project]
     }

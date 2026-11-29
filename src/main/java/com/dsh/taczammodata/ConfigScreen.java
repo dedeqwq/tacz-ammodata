@@ -148,6 +148,105 @@ public final class ConfigScreen {
                 .setSaveConsumer(v -> Config.showBar = v)
                 .build());
 
+        // ===== 2026-11-21：V2 版式尺寸（全部可配，遵循「不要硬编码」原则）=====
+        hud.addEntry(eb.startIntField(Component.literal("格子边长（像素）"), Config.hudCellSize)
+                .setDefaultValue(37).setMin(8).setMax(96)
+                .setTooltip(Component.literal("默认 37 = 图标 32 + 计量条 3 + 上下各 1px"),
+                        Component.literal("⚠️ 这是逻辑像素，游戏还会乘 GUI Scale"),
+                        Component.literal("Scale=2 时实际占 2 倍屏幕像素，觉得太大就往小调"))
+                .setSaveConsumer(v -> Config.hudCellSize = v)
+                .build());
+
+        hud.addEntry(eb.startIntField(Component.literal("格子间距（像素）"), Config.hudCellGap)
+                .setDefaultValue(3).setMin(0).setMax(32)
+                .setSaveConsumer(v -> Config.hudCellGap = v)
+                .build());
+
+        hud.addEntry(eb.startIntField(Component.literal("图标尺寸（像素）"), Config.hudIconSize)
+                .setDefaultValue(0).setMin(0).setMax(96)
+                .setTooltip(Component.literal("0 = 自动（图标跟着格子缩放，推荐）"),
+                        Component.literal("填具体数字则固定这个尺寸，超过格子会被裁掉"))
+                .setSaveConsumer(v -> Config.hudIconSize = v)
+                .build());
+
+        hud.addEntry(eb.startIntField(Component.literal("计量条高度（像素）"), Config.hudBarHeight)
+                .setDefaultValue(3).setMin(1).setMax(24)
+                .setSaveConsumer(v -> Config.hudBarHeight = v)
+                .build());
+
+        hud.addEntry(eb.startIntField(Component.literal("计量条分成几格"), Config.hudBarSegments)
+                .setDefaultValue(10).setMin(1).setMax(32)
+                .setTooltip(Component.literal("10 = 一格一格分成 10 小段，剩余多少亮多少"),
+                        Component.literal("1 = 老式连续填充"))
+                .setSaveConsumer(v -> Config.hudBarSegments = v)
+                .build());
+
+        hud.addEntry(eb.startBooleanToggle(Component.literal("格子之间留黑缝"), Config.hudSegmentGap)
+                .setDefaultValue(true)
+                .setTooltip(Component.literal("true = 每小格之间空 1px，看着更像「一格一格」"))
+                .setSaveConsumer(v -> Config.hudSegmentGap = v)
+                .build());
+
+        hud.addEntry(eb.startBooleanToggle(Component.literal("竖排（关闭 = 横排）"), Config.hudVertical)
+                .setDefaultValue(false)
+                .setTooltip(Component.literal("false = 7 类从左到右横着排"),
+                        Component.literal("true = 7 类从上到下竖着排"))
+                .setSaveConsumer(v -> Config.hudVertical = v)
+                .build());
+
+        hud.addEntry(eb.startBooleanToggle(Component.literal("格子里显示数字"), Config.hudShowAmount)
+                .setDefaultValue(false)
+                .setTooltip(Component.literal("false = 只有图标 + 计量条（干净）"),
+                        Component.literal("true = 右上角再显示剩余数量（格子小的时候会挤）"))
+                .setSaveConsumer(v -> Config.hudShowAmount = v)
+                .build());
+
+        hud.addEntry(eb.startColorField(Component.literal("格子底色"), Config.colorCellBg)
+                .setDefaultValue(0x000000)
+                .setSaveConsumer(v -> Config.colorCellBg = v)
+                .build());
+
+        hud.addEntry(eb.startColorField(Component.literal("格子边框色"), Config.colorBorder)
+                .setDefaultValue(0x1A1A1A)
+                .setSaveConsumer(v -> Config.colorBorder = v)
+                .build());
+
+        hud.addEntry(eb.startColorField(Component.literal("计量条底槽色"), Config.colorBarBg)
+                .setDefaultValue(0x222222)
+                .setSaveConsumer(v -> Config.colorBarBg = v)
+                .build());
+
+        hud.addEntry(eb.startColorField(Component.literal("计量条已空部分色"), Config.colorBarEmpty)
+                .setDefaultValue(0x404040)
+                .setSaveConsumer(v -> Config.colorBarEmpty = v)
+                .build());
+
+        // ===== 位置调整：开关式触发，点击即进拖动屏（不占快捷键）=====
+        hud.addEntry(eb.startBooleanToggle(
+                        Component.literal("▶ 调整 HUD 位置（点击进入拖动）"), false)
+                .setDefaultValue(false)
+                .setTooltip(Component.literal("点击打开拖动界面：鼠标拖着摆位置，松手即保存，ESC 退出"),
+                        Component.literal("会直接写入 hud.x / hud.y，不占用任何快捷键"))
+                .setSaveConsumer(v -> {
+                    if (v) {
+                        // 保存回调执行时界面还没关，要等一 tick 才能 setScreen
+                        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+                        mc.tell(() -> mc.setScreen(new HudEditScreen()));
+                    }
+                })
+                .build());
+
+        hud.addEntry(eb.startIntField(Component.literal("HUD X 坐标（-1 = 自动）"), Config.hudX)
+                .setDefaultValue(-1).setMin(-1).setMax(100_000)
+                .setTooltip(Component.literal("拖动后自动写入。想回到四角自动摆放就改回 -1"))
+                .setSaveConsumer(v -> Config.hudX = v)
+                .build());
+
+        hud.addEntry(eb.startIntField(Component.literal("HUD Y 坐标（-1 = 自动）"), Config.hudY)
+                .setDefaultValue(-1).setMin(-1).setMax(100_000)
+                .setSaveConsumer(v -> Config.hudY = v)
+                .build());
+
         // ==================== 应急补给包 ====================
         ConfigCategory emergency = builder.getOrCreateCategory(Component.literal("应急补给包"));
 

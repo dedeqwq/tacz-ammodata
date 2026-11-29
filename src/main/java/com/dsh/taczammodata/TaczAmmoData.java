@@ -179,6 +179,21 @@ public class TaczAmmoData {
     public static final RegistryObject<Item> AMMO_DETACH = ITEMS.register("ammo_detach",
             () -> new AmmoDetachItem(new Item.Properties()));
 
+    // ===== 创造弹药盒（2026-11-20）=====
+    //
+    // 单枪  ：消耗品，解锁副手这一把枪（换同口径的另一把不生效）
+    // 单口径：消耗品，解锁整个口径
+    // 全类型：放背包里就生效，所有口径无限（不消耗、不存盘）
+
+    public static final RegistryObject<Item> CREATIVE_AMMO_BOX_GUN = ITEMS.register("creative_ammo_box_gun",
+            () -> new CreativeAmmoBoxGunItem(new Item.Properties()));
+
+    public static final RegistryObject<Item> CREATIVE_AMMO_BOX = ITEMS.register("creative_ammo_box",
+            () -> new CreativeAmmoBoxItem(new Item.Properties()));
+
+    public static final RegistryObject<Item> CREATIVE_AMMO_BOX_ALL = ITEMS.register("creative_ammo_box_all",
+            () -> new CreativeAmmoBoxAllItem(new Item.Properties()));
+
     // ===== 能源挂带（能量武器用，5 级）=====
     //
     // 用一次就穿在身上，玩家数据里记等级；没装挂带时能量枪保持原样（吃实体弹药）。
@@ -236,6 +251,9 @@ public class TaczAmmoData {
                         for (RegistryObject<Item> h : ENERGY_HARNESSES) {
                             output.accept(h.get());
                         }
+                        output.accept(CREATIVE_AMMO_BOX_GUN.get());
+                        output.accept(CREATIVE_AMMO_BOX.get());
+                        output.accept(CREATIVE_AMMO_BOX_ALL.get());
                     })
                     .build());
 

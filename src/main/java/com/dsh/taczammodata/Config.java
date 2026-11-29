@@ -56,13 +56,17 @@ public final class Config {
         //   其余四类的常用口径权重都是 1，数值不动。
         //
         // 倍率：铜/铁/金/钻石/下界合金 = 基础 × 1.5 / × 2 / × 4 / × 8 / × 16
-        DEFAULTS.put(AmmoCategory.PISTOL,  new int[]{30, 45, 60, 120, 240, 480});
-        DEFAULTS.put(AmmoCategory.SMG,     new int[]{120, 180, 240, 480, 960, 1920});
-        DEFAULTS.put(AmmoCategory.SHOTGUN, new int[]{96, 144, 192, 384, 768, 1536});
-        DEFAULTS.put(AmmoCategory.RIFLE,   new int[]{90, 135, 180, 360, 720, 1440});
-        DEFAULTS.put(AmmoCategory.SNIPER,  new int[]{80, 120, 160, 320, 640, 1280});
-        DEFAULTS.put(AmmoCategory.MG,      new int[]{150, 225, 300, 600, 1200, 2400});
-        DEFAULTS.put(AmmoCategory.RPG,     new int[]{24, 36, 48, 96, 192, 384});
+        //
+        // 2026-11-19 主人定：**基础容量整体 ×1.5**（原来一直要补，太抠）。
+        //   各档倍率不变，只把基础值抬 1.5 倍，其余档顺手对齐到整数。
+        //   原值（×1 时）：PISTOL 30/45/60/120/240/480、SMG 120/180/240/480/960/1920 …
+        DEFAULTS.put(AmmoCategory.PISTOL,  new int[]{45, 70, 90, 180, 360, 720});
+        DEFAULTS.put(AmmoCategory.SMG,     new int[]{180, 270, 360, 720, 1440, 2880});
+        DEFAULTS.put(AmmoCategory.SHOTGUN, new int[]{145, 215, 290, 580, 1160, 2320});
+        DEFAULTS.put(AmmoCategory.RIFLE,   new int[]{135, 200, 270, 540, 1080, 2160});
+        DEFAULTS.put(AmmoCategory.SNIPER,  new int[]{120, 180, 240, 480, 960, 1920});
+        DEFAULTS.put(AmmoCategory.MG,      new int[]{225, 340, 450, 900, 1800, 3600});
+        DEFAULTS.put(AmmoCategory.RPG,     new int[]{36, 54, 72, 144, 288, 576});
     }
 
     static {
@@ -74,8 +78,10 @@ public final class Config {
         for (AmmoCategory c : AmmoCategory.values()) {
             int[] d = DEFAULTS.get(c);
             BUILDER.comment("--- " + c.displayName + " (" + c.key() + ") ---").push(c.key());
+            // 2026-11-19 容量 ×1.5 后，注释里的「×1.5 / ×2 / ×4 / ×8 / ×16」实际对应
+            // 45→70(1.56×) / 90(2×) / 180(4×) / 360(8×) / 720(16×)，取整后略有出入，属正常
             BASE.put(c, BUILDER.comment("基础容量（出生自带）").defineInRange("base", d[0], 1, 1_000_000));
-            COPPER.put(c, BUILDER.comment("铜弹药袋容量（×1.5）").defineInRange("copper", d[1], 1, 1_000_000));
+            COPPER.put(c, BUILDER.comment("铜弹药袋容量").defineInRange("copper", d[1], 1, 1_000_000));
             IRON.put(c, BUILDER.comment("铁弹药袋容量").defineInRange("iron", d[2], 1, 1_000_000));
             GOLD.put(c, BUILDER.comment("金弹药袋容量").defineInRange("gold", d[3], 1, 1_000_000));
             DIAMOND.put(c, BUILDER.comment("钻石弹药袋容量").defineInRange("diamond", d[4], 1, 1_000_000));
@@ -104,10 +110,11 @@ public final class Config {
     // ==================== HUD ====================
 
     private static final ForgeConfigSpec.BooleanValue HUD_ENABLED = BUILDER
-            .comment("========== 自制 HUD（默认关闭） ==========",
-                    "TaCZ 原生 HUD 显示的备弹数**就是本模组写进去的值**，功能上不缺什么，",
-                    "所以默认不启用自制 HUD，避免两个 HUD 打架。",
-                    "想用就改成 true。")
+            .comment("========== 自制弹药 HUD ==========",
+                    "7 类横排的图标 + 黄色计量条，支持拖动位置。",
+                    "TaCZ 原生 HUD 显示的是「当前这把枪的备弹」；",
+                    "本 HUD 显示的是「7 大类各自的弹药袋存量」，两者互补，可以同时开。",
+                    "默认关闭。")
             .define("hud.enabled", false);
 
     private static final ForgeConfigSpec.EnumValue<HudPosition> HUD_POSITION = BUILDER
@@ -142,6 +149,106 @@ public final class Config {
     private static final ForgeConfigSpec.IntValue HUD_COLOR_DIM = BUILDER
             .comment("非当前手持类别的暗色（显示全部时用）")
             .defineInRange("hud.colorDim", 0x888888, 0, 0xFFFFFF);
+
+    // ===== 2026-11-21：HUD 自由拖动坐标 =====
+    //
+    // 设计稿 V2（_明细\TACZ_HUD设计.md）：7 类横排、图标 32×32 在上、黄条 6px 在下，
+    // 支持拖动、位置存配置、退出重进还在原处。
+    //
+    // 坐标存的是**左上角绝对像素**，不是四角枚举 —— 四角模式保留只做「重置」用。
+    // -1 = 还没拖过，按 hud.position 的四角逻辑算默认位置。
+    private static final ForgeConfigSpec.IntValue HUD_X = BUILDER
+            .comment("========== HUD 拖动坐标 ==========",
+                    "HUD 左上角的绝对像素坐标。",
+                    "-1 = 没拖过，按 hud.position 的四角 + hud.padding 自动摆",
+                    "游戏内用配置界面的「调整位置」按钮拖动会自动写入这里")
+            .defineInRange("hud.x", -1, -1, 100_000);
+
+    private static final ForgeConfigSpec.IntValue HUD_Y = BUILDER
+            .comment("HUD 左上角的纵向绝对像素坐标（-1 = 自动）")
+            .defineInRange("hud.y", -1, -1, 100_000);
+
+    // ===== 2026-11-21：HUD V2 版式尺寸 =====
+    //
+    // ⚠️ 这些是**逻辑像素**，游戏会再乘 GUI Scale。
+    //    所以 cellSize=42 在 GUI Scale=2 时实际占 84 屏幕像素 —— 主人实测「太大」就是这个原因。
+    //    默认值按「7 格横排 ≈ 物品栏宽度」定：24*7 + 3*6 = 186 逻辑像素。
+    private static final ForgeConfigSpec.IntValue HUD_CELL_SIZE = BUILDER
+            .comment("每个弹药格子的边长（逻辑像素）",
+                    "默认 24 = 图标 16 + 计量条 4 + 上下边框 2×2",
+                    "注意：游戏还会乘 GUI Scale，Scale=2 时实际占 2 倍屏幕像素",
+                    "觉得太大就往小调，太小就往大调")
+            .defineInRange("hud.cellSize", 26, 8, 96);
+
+    private static final ForgeConfigSpec.IntValue HUD_CELL_GAP = BUILDER
+            .comment("格子之间的间距（逻辑像素）")
+            .defineInRange("hud.cellGap", 3, 0, 32);
+
+    private static final ForgeConfigSpec.IntValue HUD_ICON_SIZE = BUILDER
+            .comment("图标显示尺寸（逻辑像素）",
+                    "游戏会把源图缩放到这个大小显示",
+                    "想要「画得细但占地方小」：源图设 32、这里设 16（2:1 缩小）",
+                    "想要「1:1 不缩放最清晰」：源图 32、这里也 32")
+            .defineInRange("hud.iconSize", 0, 0, 96);
+
+    private static final ForgeConfigSpec.IntValue HUD_BAR_HEIGHT = BUILDER
+            .comment("计量条高度（逻辑像素）")
+            .defineInRange("hud.barHeight", 6, 1, 24);
+
+    private static final ForgeConfigSpec.IntValue HUD_BAR_SEGMENTS = BUILDER
+            .comment("计量条分成几格（一格一格的那种）",
+                    "默认 5 = 分成 5 小格（格子小的时候段数太多会糊）",
+                    "设成 1 就是以前那条连续填充的样式")
+            .defineInRange("hud.barSegments", 6, 1, 32);
+
+    private static final ForgeConfigSpec.BooleanValue HUD_SEGMENT_GAP = BUILDER
+            .comment("格子之间是否留 1px 黑缝（更接近「一格一格」的观感）")
+            .define("hud.segmentGap", true);
+
+    private static final ForgeConfigSpec.BooleanValue HUD_VERTICAL = BUILDER
+            .comment("排列方向",
+                    "false = 横排（7 类从左到右）",
+                    "true  = 竖排（7 类从上到下）")
+            .define("hud.vertical", false);
+
+    private static final ForgeConfigSpec.BooleanValue HUD_SHOW_AMOUNT = BUILDER
+            .comment("格子里是否显示剩余数字",
+                    "false = 只有图标 + 计量条（设计稿 V2，干净）",
+                    "true  = 右上角再显示数字（设计稿 V3，信息多但更挤）")
+            .define("hud.showAmount", false);
+
+    private static final ForgeConfigSpec.IntValue HUD_COLOR_BAR_BG = BUILDER
+            .comment("计量条底槽颜色（十六进制 RGB）",
+                    "默认 0x222222 深灰")
+            .defineInRange("hud.colorBarBg", 0x000000, 0, 0xFFFFFF);
+
+    private static final ForgeConfigSpec.IntValue HUD_COLOR_BAR_EMPTY = BUILDER
+            .comment("计量条已消耗部分的颜色",
+                    "默认 0x404040 中灰")
+            .defineInRange("hud.colorBarEmpty", 0x000000, 0, 0xFFFFFF);
+
+    private static final ForgeConfigSpec.IntValue HUD_COLOR_BAR_FRAME = BUILDER
+            .comment("计量条的外框和刻度线颜色",
+                    "默认纯黑，做出「容器」的观感")
+            .defineInRange("hud.colorBarFrame", 0x000000, 0, 0xFFFFFF);
+
+    private static final ForgeConfigSpec.IntValue HUD_COLOR_CELL_BG = BUILDER
+            .comment("格子底色",
+                    "默认 0x000000 纯黑，配合边框用")
+            .defineInRange("hud.colorCellBg", 0x8B8B8B, 0, 0xFFFFFF);
+
+    private static final ForgeConfigSpec.IntValue HUD_COLOR_SLOT_SHADOW = BUILDER
+            .comment("物品栏槽位的上/左暗边颜色", "默认 0x373737，模仿原版背包格子")
+            .defineInRange("hud.colorSlotShadow", 0x373737, 0, 0xFFFFFF);
+
+    private static final ForgeConfigSpec.IntValue HUD_COLOR_SLOT_LIGHT = BUILDER
+            .comment("物品栏槽位的下/右亮边颜色", "默认 0xFFFFFF，模仿原版背包格子")
+            .defineInRange("hud.colorSlotLight", 0xFFFFFF, 0, 0xFFFFFF);
+
+    private static final ForgeConfigSpec.IntValue HUD_COLOR_BORDER = BUILDER
+            .comment("格子边框颜色",
+                    "默认 0x1A1A1A，比底色略亮一点点，勾出格子轮廓")
+            .defineInRange("hud.colorBorder", 0x1A1A1A, 0, 0xFFFFFF);
 
     // ==================== 应急补给包 ====================
 
@@ -260,6 +367,46 @@ public final class Config {
                     "true  = 每 10 秒且百分比变化时才发一条")
             .define("energy.chatStatus", false);
 
+    // ===== 2026-11-19：无电能环境自动降级 =====
+    private static final ForgeConfigSpec.BooleanValue ENERGY_AUTO_DETECT = BUILDER
+            .comment("========== 无电能环境自动降级 ==========",
+                    "有些整合包带一堆 fuel 枪（激光/等离子/电池弹），但没装任何能充电的模组，",
+                    "玩家捡到枪充不上电，就永远按不出子弹（红字「电量不足」）。",
+                    "",
+                    "true  = 自动检测：整个环境里一处电都充不上的话，",
+                    "        fuel 枪退回弹药点体系（按 ammo_weights.json 扣点），照样能打",
+                    "false = 不检测，维持旧行为（没电就是没电）")
+            .define("energy.autoDetect", true);
+
+    private static final ForgeConfigSpec.BooleanValue ENERGY_FORCE_AMMO = BUILDER
+            .comment("强制所有能量枪都走弹药点：",
+                    "true  = 无视检测，fuel 枪一律当普通枪，占弹药袋点数（不想让玩家搞充电设施就用这个）",
+                    "false = 按上面的 autoDetect 走")
+            .define("energy.forceAmmoMode", false);
+
+    private static final ForgeConfigSpec.IntValue ENERGY_DETECT_INTERVAL = BUILDER
+            .comment("多久重新评估一次「这个玩家有没有电可用」（tick，20 = 1 秒）")
+            .defineInRange("energy.detectInterval", 200, 20, 20_000);
+
+    private static final ForgeConfigSpec.IntValue ENERGY_DETECT_WINDOW = BUILDER
+            .comment("判定窗口：最近这么多 tick 内真充到过电，才算「有电环境」",
+                    "默认 1200（1 分钟）。调大可避免偶尔充一次就永久算有电")
+            .defineInRange("energy.detectWindow", 1200, 100, 240_000);
+
+    // ===== 2026-11-19：全局弹药容量倍率 =====
+    private static final ForgeConfigSpec.DoubleValue CAPACITY_MULTIPLIER = BUILDER
+            .comment("========== 全局弹药容量倍率 ==========",
+                    "把上面 capacity.<类>.<档> 那 42 个数字**整体**乘这个倍率，",
+                    "不用逐个改，一个数就能调「硬核 / 爽包」。",
+                    "",
+                    "  0.1  = 容量只剩一成（极硬核，打几发就空）",
+                    "  1.0  = 按表里的数值（默认）",
+                    "  2.0  = 容量翻倍（爽包）",
+                    "  10.0 = 容量十倍（超级爽）",
+                    "",
+                    "只影响**上限**，不改玩家已经存着的点数。调小之后存量会被压到新上限。")
+            .defineInRange("capacityMultiplier", 1.0, 0.1, 10.0);
+
     // ==================== 微调（给整合包作者 / 创作向） ====================
     //
     // 这些以前都写死在代码里，2026-11-09 提上来：
@@ -363,6 +510,20 @@ public final class Config {
                     "false = 无论开不开都保留弹药表")
             .define("crate.dropOnDeathFollowsKeepInventory", true);
 
+    // ===== 无限弹药的 HUD 显示值（2026-11-20）=====
+    //
+    // 创造弹药盒解锁的枪/类别，弹药表不会掉，但 HUD 如果还按「点数 ÷ 权重」算，
+    // 权重 70 的弹在基础容量下只显示 1 发，看着像坏了。
+    // 所以无限状态直接写一个固定数字顶满进度条。
+    //
+    // ⚠️ 不是硬编码：整合包作者可以改，TaCZ 的 HUD 自己也有 min(ammoCount, 9999) 上限，
+    // 填超过 9999 会被它截断，所以默认 9999。
+    private static final ForgeConfigSpec.IntValue TUNE_INFINITE_HUD = BUILDER
+            .comment("无限弹药的枪，HUD 上显示多少发",
+                    "默认 9999 —— TaCZ 的 HUD 内部用 min(ammoCount, 9999)，填更大也会被截断",
+                    "想显示小一点（比如 999）就改这里")
+            .defineInRange("tuning.infiniteHudAmount", 9999, 1, 9999);
+
     // ===== 死亡规则：等级 vs 存量（2026-11-16 主人定，全部可配）=====
     //
     // 等级（弹药袋铜/铁/金/钻/下界、挂带基础/铁/金/钻/下界、纳米解锁）
@@ -401,7 +562,7 @@ public final class Config {
     public static boolean showReloadMessage = true;
     public static boolean autoRefillOnSpawn = false;
 
-    public static boolean hudEnabled = true;
+    public static boolean hudEnabled = false;
     public static HudPosition hudPosition = HudPosition.BOTTOM_RIGHT;
     public static int hudPadding = 8;
     public static boolean hideWhenGuiOpen = true;
@@ -410,6 +571,42 @@ public final class Config {
     public static int colorText = 0xFFFFFF;
     public static int colorData = 0xFFAA00;
     public static int colorDim = 0x888888;
+
+    // ===== 2026-11-21：HUD 拖动坐标 + V2 版式 =====
+    /** HUD 左上角绝对 X（-1 = 按四角自动摆） */
+    public static int hudX = -1;
+    /** HUD 左上角绝对 Y（-1 = 按四角自动摆） */
+    public static int hudY = -1;
+    /** 单个弹药格子边长 */
+    public static int hudCellSize = 26;
+    /** 格子间距 */
+    public static int hudCellGap = 3;
+    /** 图标显示边长（16×16 源图按整数倍放大） */
+    public static int hudIconSize = 0;
+    /** 计量条高度 */
+    public static int hudBarHeight = 6;
+    /** 计量条分成几格 */
+    public static int hudBarSegments = 6;
+    /** 分段之间是否留 1px 黑缝 */
+    public static boolean hudSegmentGap = true;
+    /** 竖排（true）还是横排（false） */
+    public static boolean hudVertical = false;
+    /** 格子里是否显示剩余数字 */
+    public static boolean hudShowAmount = false;
+    /** 计量条底槽色 */
+    public static int colorBarBg = 0x000000;
+    /** 计量条已消耗部分色 */
+    public static int colorBarEmpty = 0x000000;
+    /** 计量条外框/刻度色 */
+    public static int colorBarFrame = 0x000000;
+    /** 格子底色 */
+    public static int colorCellBg = 0x8B8B8B;
+    /** 槽位上/左暗边 */
+    public static int colorSlotShadow = 0x373737;
+    /** 槽位下/右亮边 */
+    public static int colorSlotLight = 0xFFFFFF;
+    /** 格子边框色 */
+    public static int colorBorder = 0x1A1A1A;
 
     // 应急补给包
     // 应急补给包（模式体系已删，见上方注释）
@@ -429,6 +626,27 @@ public final class Config {
     public static boolean energyTaczHud = true;
     /** 手持能量枪时是否刷电量百分比到动作栏 */
     public static boolean energyChatStatus = false;
+
+    // ===== 2026-11-19 新增：无电能环境自动降级 =====
+    // 背景：整合包可能带一堆 fuel 枪（激光/等离子/电池弹），却没有任何能充电的模组，
+    //   玩家捡到枪充不上电 → 红字「电量不足」→ 永远废。实测「逆转未来2.3.3」
+    //   有 38 把 fuel 枪、0 个能源模组，就是这个情况。
+    // 做法：检测不到任何电能来源时，让 fuel 枪退回弹药点体系（按 ammo_weights 扣点），
+    //   这样没电也能正常打，只是吃弹药袋而已。
+    /** 是否自动检测电能环境（false = 永远当作有电，维持旧行为） */
+    public static boolean energyAutoDetect = true;
+    /** 强制把所有能量枪当普通枪（无视检测，全走弹药点） */
+    public static boolean energyForceAmmoMode = false;
+    /** 探测间隔（tick）：多久重新评估一次「这个玩家有没有电可用」 */
+    public static int energyDetectInterval = 200;
+    /** 判定窗口（tick）：最近这么多 tick 内真充到过电，才算「有电环境」 */
+    public static int energyDetectWindow = 1200;
+
+    /** 全局弹药容量倍率 */
+    public static double capacityMultiplier = 1.0;
+
+    /** 无限弹药的 HUD 显示值（配置项 tuning.infiniteHudAmount） */
+    public static int infiniteHudAmount = 9999;
 
     // 微调
     public static int refillThreshold = 8;
@@ -515,11 +733,36 @@ public final class Config {
 
     private static int cap(AmmoCategory c, int tier) {
         int[] arr = CAP.get(c);
+        int base;
         if (arr == null) {
             int[] d = DEFAULTS.get(c);
-            return d[tier];
+            base = d[tier];
+        } else {
+            base = arr[tier];
         }
-        return arr[tier];
+        return applyCapacityMultiplier(base);
+    }
+
+    /**
+     * 2026-11-19：**全局弹药容量倍率**。
+     *
+     * <p>主人要的功能：基础弹药容量可以整体缩放，0.1 ~ 10 倍，
+     * 这样整合包作者想调「硬核/爽包」不用逐个改 7 类 × 6 档共 42 个数字，
+     * 一个倍率全搞定。
+     *
+     * <p>作用点选在 {@link #cap(AmmoCategory, int)} —— 这是所有容量读取的**唯一入口**
+     * （{@link #capacityFor}、HUD、补给包、弹药箱全走它），所以乘在这里一处生效。
+     *
+     * <p>⚠️ 不退化成 0：倍率再小也保底 1 点，否则「容量 0」会让弹药表彻底不能用
+     * （打不了任何一发，玩家会以为模组坏了）。
+     */
+    public static int applyCapacityMultiplier(int base) {
+        double m = capacityMultiplier;
+        if (m == 1.0) {
+            return base;   // 常规路径，不动
+        }
+        int scaled = (int) Math.round(base * m);
+        return Math.max(1, scaled);
     }
 
     /** 某类弹药每补 1 发要扣多少池子 */
@@ -575,6 +818,26 @@ public final class Config {
         HUD_COLOR_TEXT.set(colorText);
         HUD_COLOR_DATA.set(colorData);
         HUD_COLOR_DIM.set(colorDim);
+        HUD_X.set(hudX);
+        HUD_Y.set(hudY);
+        HUD_CELL_SIZE.set(hudCellSize);
+        HUD_CELL_GAP.set(hudCellGap);
+        HUD_ICON_SIZE.set(hudIconSize);
+        HUD_BAR_HEIGHT.set(hudBarHeight);
+        HUD_BAR_SEGMENTS.set(hudBarSegments);
+        HUD_SEGMENT_GAP.set(hudSegmentGap);
+        HUD_VERTICAL.set(hudVertical);
+        HUD_SHOW_AMOUNT.set(hudShowAmount);
+        HUD_COLOR_BAR_BG.set(colorBarBg);
+        HUD_COLOR_BAR_EMPTY.set(colorBarEmpty);
+
+        HUD_COLOR_BAR_FRAME.set(colorBarFrame);
+        HUD_COLOR_CELL_BG.set(colorCellBg);
+
+        HUD_COLOR_SLOT_SHADOW.set(colorSlotShadow);
+
+        HUD_COLOR_SLOT_LIGHT.set(colorSlotLight);
+        HUD_COLOR_BORDER.set(colorBorder);
 
         EMERGENCY_FLAT_AMOUNT.set(emergencyFlatAmount);
         EMERGENCY_COOLDOWN.set(emergencyCooldownTicks);
@@ -666,6 +929,26 @@ public final class Config {
             colorText = HUD_COLOR_TEXT.get();
             colorData = HUD_COLOR_DATA.get();
             colorDim = HUD_COLOR_DIM.get();
+            hudX = HUD_X.get();
+            hudY = HUD_Y.get();
+            hudCellSize = HUD_CELL_SIZE.get();
+            hudCellGap = HUD_CELL_GAP.get();
+            hudIconSize = HUD_ICON_SIZE.get();
+            hudBarHeight = HUD_BAR_HEIGHT.get();
+            hudBarSegments = HUD_BAR_SEGMENTS.get();
+            hudSegmentGap = HUD_SEGMENT_GAP.get();
+            hudVertical = HUD_VERTICAL.get();
+            hudShowAmount = HUD_SHOW_AMOUNT.get();
+            colorBarBg = HUD_COLOR_BAR_BG.get();
+            colorBarEmpty = HUD_COLOR_BAR_EMPTY.get();
+
+            colorBarFrame = HUD_COLOR_BAR_FRAME.get();
+            colorCellBg = HUD_COLOR_CELL_BG.get();
+
+            colorSlotShadow = HUD_COLOR_SLOT_SHADOW.get();
+
+            colorSlotLight = HUD_COLOR_SLOT_LIGHT.get();
+            colorBorder = HUD_COLOR_BORDER.get();
             emergencyFlatAmount = EMERGENCY_FLAT_AMOUNT.get();
             emergencyCooldownTicks = EMERGENCY_COOLDOWN.get();
             energyCapacity = new int[]{
@@ -681,6 +964,12 @@ public final class Config {
             energyFallbackToAmmo = ENERGY_FALLBACK.get();
             energyTaczHud = ENERGY_TACZ_HUD.get();
             energyChatStatus = ENERGY_CHAT_STATUS.get();
+            energyAutoDetect = ENERGY_AUTO_DETECT.get();
+            energyForceAmmoMode = ENERGY_FORCE_AMMO.get();
+            energyDetectInterval = ENERGY_DETECT_INTERVAL.get();
+            energyDetectWindow = ENERGY_DETECT_WINDOW.get();
+            capacityMultiplier = CAPACITY_MULTIPLIER.get();
+            infiniteHudAmount = TUNE_INFINITE_HUD.get();
             refillThreshold = TUNE_REFILL_THRESHOLD.get();
             weightsFallback = TUNE_WEIGHTS_FALLBACK.get();
             nanoUnlockCount = TUNE_NANO_UNLOCK.get();

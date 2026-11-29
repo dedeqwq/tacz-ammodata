@@ -199,6 +199,21 @@ public final class ReloadHandler {
 
     private static final String KEY_DUMMY = "DummyAmmo";
 
+    /**
+     * 无限弹药时 HUD 显示的数字 —— **读配置，不写死**。
+     *
+     * <p>见 {@link Config#infiniteHudAmount}（配置键 {@code tuning.infiniteHudAmount}）。
+     * 默认 9999 是因为 TaCZ 的 {@code GunHudOverlay} 有 {@code min(ammoCount, 9999)}
+     * 硬上限 —— 填更大也会被截断，填 9999 正好顶满进度条。
+     *
+     * <p>为什么不用「点数 ÷ 权重」：权重 70 的子弹（比如 {@code zeta:ultimatum_ammo}）
+     * 在基础容量下只能装 1 发，HUD 显示「1」看着像坏的。
+     * 既然已经无限了，不如直接拉满。
+     */
+    private static int infiniteHud() {
+        return Math.max(1, Config.infiniteHudAmount);
+    }
+
     private ReloadHandler() {
     }
 
@@ -218,7 +233,8 @@ public final class ReloadHandler {
             return;
         }
         // 能量枪（fuel）不吃弹药表，充能换弹在 tick 里记账
-        if (isEnergyGun(gun)) {
+        // 2026-11-19：改成带环境判定 —— 无电能环境时 fuel 枪退回弹药点
+        if (isEnergyGunFor(gun, player)) {
             return;
         }
         AmmoCategory cat = AmmoCategory.ofGun(gun);
@@ -237,6 +253,10 @@ public final class ReloadHandler {
         }
 
         // 一发扣「这颗子弹的权重」点（9mm = 1 点，RPG 火箭 = 8 点）
+        // 2026-11-20：创造弹药盒解锁的不扣点（单枪 / 单口径 / 全类型三种粒度都在这判）
+        if (CreativeAmmoData.isInfinite(player, cat, gunApi.getGunId(gun))) {
+            return;
+        }
         int weight = AmmoWeights.ofGun(gun);
         int ammo = AmmoDataStore.get(player, cat);
         if (ammo < weight) {
@@ -306,23 +326,27 @@ public final class ReloadHandler {
         }
 
         // ===== 能量枪走自己的路（电量，不是弹药表）=====
-        if (isEnergyGun(gun)) {
+        // 2026-11-19：带环境判定 —— 无电能环境（或开了强制弹药模式）时，
+        //   fuel 枪走下面那条普通弹药表的逻辑，按 ammo_weights 扣点。
+        if (isEnergyGunFor(gun, player)) {
             tickEnergyGun(player, gun, slot, gunApi);
             return;
         }
 
         int data = AmmoDataStore.get(player, cat);
         int weight = AmmoWeights.ofGun(gun);
+        // 2026-11-20：创造弹药盒解锁的枪/口径，表永远算「有」
+        // （否则权重高的枪容量只够 1 发，会被判成「表空」而退回背包，玩家还得装扩容包）
+        boolean inv = CreativeAmmoData.isInfinite(player, cat, gunApi.getGunId(gun));
         // 「表里还有点」= 至少够打一发（不是 > 0，点数可能不够一发）
-        boolean hasTable = data >= weight;
+        boolean hasTable = inv || data >= weight;
         boolean hasInventoryAmmo = hasAmmoInInventory(player, gun);
         Mode current = modeOf(id, slot);
 
         // ===== 决定该不该切模式（只在变化时动手）=====
         if (hasTable && current == Mode.VANILLA) {
             // 表被补上了 → 切回 TABLE
-            gunApi.setDummyAmmoAmount(gun, AmmoWeights.rounds(data, weight));
-            gunApi.setMaxDummyAmmoAmount(gun, AmmoWeights.rounds(AmmoDataStore.capacity(player, cat), weight));
+            writeDummyHud(gunApi, gun, player, cat, data, weight, inv);
             putMode(id, slot, Mode.TABLE);
             if (Config.logReload) {
                 TaczAmmoData.LOGGER.info("[弹药数据] {} {} 表已补 → 切回弹药系统",
@@ -362,8 +386,7 @@ public final class ReloadHandler {
 
         // 还没写过 dummy → 首次写入，进入虚拟备弹模式
         if (!gunApi.useDummyAmmo(gun)) {
-            gunApi.setDummyAmmoAmount(gun, AmmoWeights.rounds(data, weight));
-            gunApi.setMaxDummyAmmoAmount(gun, AmmoWeights.rounds(AmmoDataStore.capacity(player, cat), weight));
+            writeDummyHud(gunApi, gun, player, cat, data, weight, inv);
             putLastMag(id, slot, gunApi.getCurrentAmmoCount(gun));
             putLastGun(id, slot, gunApi.getGunId(gun));
             putLastDummy(id, slot, gunApi.getDummyAmmoAmount(gun));
@@ -391,9 +414,7 @@ public final class ReloadHandler {
             // 同类但不同口径的枪（9mm 手枪 ↔ .50AE 手枪）权重不同，
             // 旧 dummy 是按上一把枪的权重算出来的「发数」，必须重写，
             // 否则 HUD 会拿 30 发（9mm 的）去配 15 发的上限。
-            gunApi.setDummyAmmoAmount(gun, AmmoWeights.rounds(data, weight));
-            gunApi.setMaxDummyAmmoAmount(gun,
-                    AmmoWeights.rounds(AmmoDataStore.capacity(player, cat), weight));
+            writeDummyHud(gunApi, gun, player, cat, data, weight, inv);
             if (Config.logReload) {
             }
         }
@@ -415,7 +436,9 @@ public final class ReloadHandler {
         // 为什么不能只看 dummy 差：开火时 TaCZ 也会扣 dummy（reduceCurrentAmmoCount 走的是
         // 弹匣不是 dummy，但 useInventoryAmmo 的枪会扣）。我们的 GunFireEvent 已经按发扣了表，
         // 所以这里**只在识别到换弹时**才按 dummy 差结算，其余时间只更新基准。
-        boolean freeReload = player.isCreative() || isInfiniteReload(gun);
+        // 2026-11-20：创造弹药盒解锁的（单枪 / 单口径 / 全类型）换弹也不扣点
+        boolean freeReload = player.isCreative() || isInfiniteReload(gun)
+                || CreativeAmmoData.isInfinite(player, cat, gunApi.getGunId(gun));
         int roundsLeft = AmmoWeights.rounds(data, weight);
         boolean reloaded = lastMag != null && mag > lastMag;
         if (!freeReload && reloaded && roundsLeft > 0) {
@@ -445,6 +468,21 @@ public final class ReloadHandler {
 
         // ===== 影子补弹：dummy 快见底才补，平时不碰 =====
         // dummy 存的是「发」，表里存的是「点」，所以先换算再比
+        // 2026-11-20：无限状态下直接显示 9999 拉满，不再按权重折算
+        if (inv) {
+            if (!gunApi.useDummyAmmo(gun) || gunApi.getDummyAmmoAmount(gun) != infiniteHud()) {
+                gunApi.setDummyAmmoAmount(gun, infiniteHud());
+            }
+            if (!gunApi.hasMaxDummyAmmo(gun) || gunApi.getMaxDummyAmmoAmount(gun) != infiniteHud()) {
+                gunApi.setMaxDummyAmmoAmount(gun, infiniteHud());
+            }
+            putLastMag(id, slot, gunApi.getCurrentAmmoCount(gun));
+            putLastDummy(id, slot, gunApi.getDummyAmmoAmount(gun));
+            if (player.tickCount % 10 == 0) {
+                syncHud(player);
+            }
+            return;
+        }
         int roundsNow = AmmoWeights.rounds(data, weight);
         int onGunNow = gunApi.getDummyAmmoAmount(gun);
         if (roundsNow <= 0 && onGunNow > 0) {
@@ -649,6 +687,26 @@ public final class ReloadHandler {
         putLastMag(id, slot, mag);
     }
 
+    /**
+     * 写 HUD 的 dummy 数字（发数 + 上限）。
+     *
+     * <p>2026-11-20 抽出：以前有 5 处各写各的，加「无限 9999」时很容易漏掉一两处，
+     * 表现就是「换了把枪 HUD 又变回 1」。统一走这里，只改一处就够。
+     *
+     * @param inv 是不是被创造弹药盒解锁了（true → 直接 9999 拉满）
+     */
+    private static void writeDummyHud(IGun gunApi, ItemStack gun, Player player,
+                                      AmmoCategory cat, int data, int weight, boolean inv) {
+        if (inv) {
+            gunApi.setDummyAmmoAmount(gun, infiniteHud());
+            gunApi.setMaxDummyAmmoAmount(gun, infiniteHud());
+            return;
+        }
+        gunApi.setDummyAmmoAmount(gun, AmmoWeights.rounds(data, weight));
+        gunApi.setMaxDummyAmmoAmount(gun,
+                AmmoWeights.rounds(AmmoDataStore.capacity(player, cat), weight));
+    }
+
     /** 枪用的能量弹药 id（口径） */
     private static ResourceLocation ammoIdOf(ItemStack gun) {
         IGun api = IGun.getIGunOrNull(gun);
@@ -666,6 +724,43 @@ public final class ReloadHandler {
             return true;
         }
         return EnergyStore.isEnergyAmmo(ammoIdOf(gun));
+    }
+
+    /**
+     * 2026-11-19：**带环境判定**的能量枪识别。
+     *
+     * <p>原版 {@link #isEnergyGun(ItemStack)} 只问「这把枪是不是 fuel 型 / 电池口径」，
+     * 完全不看环境有没有电。后果是在那些「塞了一堆燃料枪、却没有任何能源模组」的
+     * 整合包里，玩家永远充不上电，枪直接废掉（实测「逆转未来2.3.3」38 把 fuel 枪、0 能源模组）。
+     *
+     * <p>这个版本多问一句：「这个玩家现在有办法搞到电吗？」
+     * <ul>
+     *   <li>{@code energy.forceAmmoMode = true} → 一律走弹药点，不看环境</li>
+     *   <li>{@code energy.autoDetect = false}   → 一律当作有电，维持旧行为</li>
+     *   <li>否则 → 真去探测（{@link EnergyProbe#hasPowerEnvironment}）；
+     *       探测不到电就当普通枪，按 {@code ammo_weights.json} 扣弹药点</li>
+     * </ul>
+     *
+     * <p>⚠️ 这个方法只在**有玩家上下文**的地方用。拿不到玩家时请退回
+     * {@link #isEnergyGun(ItemStack)}，不要在这里瞎猜。
+     */
+    static boolean isEnergyGunFor(ItemStack gun, net.minecraft.world.entity.player.Player player) {
+        if (!isEnergyGun(gun)) {
+            return false;
+        }
+        // 强制弹药模式：所有能量枪都当普通枪
+        if (Config.energyForceAmmoMode) {
+            return false;
+        }
+        // 关掉检测：维持旧行为（永远算能量枪）
+        if (!Config.energyAutoDetect) {
+            return true;
+        }
+        // 只有服务端玩家才探得动（要查方块 / 背包 capability）
+        if (!(player instanceof net.minecraft.server.level.ServerPlayer sp)) {
+            return true;   // 客户端拿不到可靠信息，先按能量枪处理，HUD 由服务端同步
+        }
+        return EnergyProbe.hasPowerEnvironment(sp);
     }
 
     /** 换弹类型是不是 fuel（消耗 1 个物品充满整匣） */
@@ -737,6 +832,12 @@ public final class ReloadHandler {
         }
         int data = AmmoDataStore.get(player, cat);
         int weight = AmmoWeights.ofGun(gun);
+        // 2026-11-20：无限状态下直接 9999，不走「点数不够就不写」这条
+        if (CreativeAmmoData.isInfinite(player, cat, gunApi.getGunId(gun))) {
+            gunApi.setDummyAmmoAmount(gun, infiniteHud());
+            gunApi.setMaxDummyAmmoAmount(gun, infiniteHud());
+            return;
+        }
         // 点数不够打一发 = 等于没弹，别把 0 发写上去让 HUD 显示得怪怪的
         if (data < weight) {
             return;

@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    {
+      "item": "tacz_ammodata:creative_ammo_box_all"
+    }
+  ],
+  "result": {
+    "item": "tacz:ammo_box",
+    "count": 1,
+    "nbt": "{AllTypeCreative:1b}"
+  }
+}

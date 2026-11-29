@@ -62,6 +62,9 @@ public final class EnergyChargeHandler {
         }
         if (got > 0) {
             EnergyStore.add(player, got);
+            // 2026-11-19：真充到电就告诉探测器「这个玩家环境里有电」，
+            // 避免「电刚好用完」那一刻被误判成无电能环境（fuel 枪会突然退回弹药表）
+            EnergyProbe.markCharged(player);
         }
     }
 

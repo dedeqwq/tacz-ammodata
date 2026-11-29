@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    {
+      "item": "tacz:gun_smith_table"
+    }
+  ],
+  "result": {
+    "item": "tacz_ammodata:ammo_station",
+    "count": 1
+  }
+}

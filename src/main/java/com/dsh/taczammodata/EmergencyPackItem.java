@@ -338,7 +338,8 @@ public class EmergencyPackItem extends Item {
                 continue;
             }
             // 能量枪不吃弹药表（走电量），补给包跳过它
-            if (ReloadHandler.isEnergyGun(gun)) {
+            // 2026-11-19：改成带环境判定 —— 无电能环境下 fuel 枪走弹药表，就该补
+            if (ReloadHandler.isEnergyGunFor(gun, player)) {
                 continue;
             }
             AmmoCategory cat = AmmoCategory.ofGun(gun);

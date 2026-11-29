@@ -35,6 +35,9 @@ public final class PlayerJoinSync {
         if (Config.autoRefillOnSpawn) {
             AmmoDataStore.initIfNeeded(player);
         }
+        // 2026-11-19：容量倍率调小后，存量可能超过新上限，进来先夹一次
+        // （只削不补，不会免费发弹药）
+        AmmoDataStore.clampAllToCapacity(player);
         AmmoNetwork.syncAll(player);
     }
 
