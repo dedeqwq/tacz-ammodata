@@ -52,6 +52,8 @@
   + `setBulletInBarrel(true)`），所以「弹匣增量」永远比「库存实际消耗」少 1，记账改用 `DummyAmmo` 差值
 - **死亡克隆重复发放** —— `onPlayerClone` 在 `restoreFrom` 内部、`replaceWith(背包)` 之后触发，
   `keepInventory=true` 时背包已复制，在 Clone 里再 `addItem` 就是翻倍
+- **掉落模式死亡丢失创造盒解锁** —— 解锁（类别级 / 单枪级）和弹药表存在同一个根下，
+  以前掉落模式死亡只搬弹药袋等级，「永久无限」变成「活多久无限多久」；现在跟着等级一起搬
 
 ### 升级注意
 

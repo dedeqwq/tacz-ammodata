@@ -161,6 +161,49 @@ public final class CreativeAmmoData {
         return isCategoryInfinite(player, cat);
     }
 
+    // ==================== 死亡搬运 ====================
+
+    /**
+     * 掉落模式死亡时，把创造盒解锁搬给新玩家（2026-11-30 修）。
+     *
+     * <p>解锁（类别级 {@code Infinite} / 单枪级 {@code InfiniteGun}）和弹药表存在同一个根
+     * {@link AmmoDataStore#ROOT_KEY} 下。以前掉落模式死亡走
+     * {@code AmmoDataStore.carryTiersOnly()} 只搬弹药袋等级，这两张表留在旧实体上 ——
+     * 「永久无限」就变成了「活多久无限多久」。
+     *
+     * <p>keepInventory 开着（存量全留）时整根已经复制，不走这里；
+     * {@code death.keepTier = false} 时等级都不留，解锁同理也不搬。
+     *
+     * @return 搬过去的解锁条数（类别 + 单枪）
+     */
+    public static int carryUnlocks(Player from, Player to) {
+        CompoundTag srcRoot = from.getPersistentData().getCompound(AmmoDataStore.ROOT_KEY);
+        if (!srcRoot.contains(INFINITE_KEY) && !srcRoot.contains(INFINITE_GUN_KEY)) {
+            return 0;
+        }
+        CompoundTag dstPersistent = to.getPersistentData();
+        if (!dstPersistent.contains(AmmoDataStore.ROOT_KEY)) {
+            dstPersistent.put(AmmoDataStore.ROOT_KEY, new CompoundTag());
+        }
+        CompoundTag dstRoot = dstPersistent.getCompound(AmmoDataStore.ROOT_KEY);
+        int n = 0;
+        if (srcRoot.contains(INFINITE_KEY)) {
+            CompoundTag m = srcRoot.getCompound(INFINITE_KEY).copy();
+            if (!m.isEmpty()) {
+                dstRoot.put(INFINITE_KEY, m);
+                n += trueKeys(m).size();
+            }
+        }
+        if (srcRoot.contains(INFINITE_GUN_KEY)) {
+            CompoundTag m = srcRoot.getCompound(INFINITE_GUN_KEY).copy();
+            if (!m.isEmpty()) {
+                dstRoot.put(INFINITE_GUN_KEY, m);
+                n += trueKeys(m).size();
+            }
+        }
+        return n;
+    }
+
     // ==================== 内部 ====================
 
     private static Set<String> trueKeys(CompoundTag tag) {

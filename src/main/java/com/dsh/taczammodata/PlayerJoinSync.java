@@ -141,7 +141,11 @@ public final class PlayerJoinSync {
             // 存量清零：只丢数量，等级按 death.keepTier 决定
             if (keepTier) {
                 int carried = AmmoDataStore.carryTiersOnly(event.getOriginal(), event.getEntity());
-                TaczAmmoData.LOGGER.info("[弹药数据] 掉落模式：保留 {} 类弹药袋等级，数量清零", carried);
+                // 2026-11-30 修：创造盒解锁（类别级 / 单枪级）跟着等级一起走，
+                // 否则掉落模式死亡会把「永久无限」变成「活多久无限多久」
+                int unlocks = CreativeAmmoData.carryUnlocks(event.getOriginal(), event.getEntity());
+                TaczAmmoData.LOGGER.info("[弹药数据] 掉落模式：保留 {} 类弹药袋等级、{} 项创造盒解锁，数量清零",
+                        carried, unlocks);
             }
             return;
         }

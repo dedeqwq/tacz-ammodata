@@ -415,8 +415,6 @@ public final class ReloadHandler {
             // 旧 dummy 是按上一把枪的权重算出来的「发数」，必须重写，
             // 否则 HUD 会拿 30 发（9mm 的）去配 15 发的上限。
             writeDummyHud(gunApi, gun, player, cat, data, weight, inv);
-            if (Config.logReload) {
-            }
         }
 
         // ===== 换弹结算：看「dummy 减少了多少」=====
@@ -493,12 +491,8 @@ public final class ReloadHandler {
             // 2026-11-16（双持修复·补齐）：表被别处扣小了（另一把枪换弹 / 补给包用掉），
             // 这把枪的 dummy 还停在旧值 → 还能换出"多出来的子弹"。影子账以前只补不降。
             gunApi.setDummyAmmoAmount(gun, roundsNow);
-            if (Config.logReload) {
-            }
         } else if (roundsNow > 0 && (onGunNow <= 0 || onGunNow < roundsNow - Config.refillThreshold)) {
             gunApi.setDummyAmmoAmount(gun, roundsNow);
-            if (Config.logReload) {
-            }
         }
 
         int capNow = AmmoWeights.rounds(AmmoDataStore.capacity(player, cat), weight);
@@ -650,10 +644,6 @@ public final class ReloadHandler {
         if (!gunApi.hasMaxDummyAmmo(gun) || gunApi.getMaxDummyAmmoAmount(gun) != hudMax) {
             gunApi.setMaxDummyAmmoAmount(gun, hudMax);
         }
-        // 调试：能量枪 HUD 换算全过程（每 200 tick 记一次，别刷屏）
-        if (Config.logReload && player.tickCount % 200 == 0) {
-        }
-
         if (!switched) {
             Integer last = lastMagOf(id, slot);
             if (last != null && mag > last) {
