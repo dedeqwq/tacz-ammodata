@@ -190,12 +190,41 @@ public class AmmoCrateMenu extends AbstractContainerMenu {
             return true;
         }
         if (id == BTN_ALL) {
-            if (grantAll(player) > 0) {
-                finish(player);
+            // ⚠️ 2026-12-08 修致命 bug（第 2 次，主人报「高级箱补不了子弹」）：
+            //
+            //   原来写的是：
+            //       if (granted > 0 && allCategoriesFull(player)) fillSpecialPool(sp);
+            //
+            //   这两个条件**互斥，永远不可能同时成立**：
+            //     · granted > 0        → 至少有一类没满（才有位置发放）
+            //     · allCategoriesFull  → 所有类都满
+            //   所以 fillSpecialPool 从来没被执行过 —— 特殊池等于死代码。
+            //   主人的场景（7 类吃饱、池打空、点全部补满）正好被卡死在这。
+            //
+            //   现在：先 grantAll 把 7 类喂饱，只要 7 类全满就无条件补特殊池；
+            //   finish() 无论有没有发放都跑，保证客户端 HUD 跟着刷新。
+            int granted = grantAll(player);
+            if (player instanceof net.minecraft.server.level.ServerPlayer sp
+                    && allCategoriesFull(player)) {
+                fillSpecialPool(sp);
             }
+            finish(player);
             return true;
         }
         return false;
+    }
+
+    /** 当前档允许的类别是不是全部满了（满了才轮到降级池拣零头） */
+    private boolean allCategoriesFull(Player player) {
+        for (AmmoCategory c : AmmoCategory.values()) {
+            if (!tier().allows(c)) {
+                continue;
+            }
+            if (AmmoDataStore.get(player, c) < AmmoDataStore.capacity(player, c)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -243,6 +272,45 @@ public class AmmoCrateMenu extends AbstractContainerMenu {
         if (player instanceof net.minecraft.server.level.ServerPlayer sp) {
             ReloadHandler.syncGunsToTable(sp);
             AmmoNetwork.syncAll(sp);
+        }
+    }
+
+    /**
+     * 后台静默补能量枪降级池（2026-12-08）。
+     *
+     * <p>⭐ 关键：**界面上一行都不加**。特殊池不是 {@link AmmoCategory} 的第 8 类，
+     * 它只在后台结算，所以弹药箱仍然只有原来 7 行，玩家看不到多出来的类型。
+     *
+     * <p>扣的是箱子里「待分配点数」（pending），跟 7 类弹药共用同一个池子，
+     * 一比一换（{@code special.crateRatio}）。触发条件很严：
+     * 必须点了「全部补满」**且**当前档允许的 7 类全都吃饱，才来拣零头。
+     *
+     * <p>已经满池就直接跳过，不会白扣。
+     */
+    private void fillSpecialPool(net.minecraft.server.level.ServerPlayer sp) {
+        if (!Config.specialCrateFill) {
+            return;
+        }
+        int lack = SpecialPool.lack(sp);
+        if (lack <= 0) {
+            return;   // 已经满了，别白扣箱子里的点数
+        }
+        int pending = crate.cooking().pending();
+        if (pending <= 0) {
+            return;
+        }
+        int ratio = Math.max(1, Config.specialCrateRatio);
+        // 能换多少点特殊池：受剩余缺口和待分配点数两头夹
+        int canPay = pending / ratio;
+        int give = Math.min(lack, canPay);
+        if (give <= 0) {
+            return;
+        }
+        SpecialPool.add(sp, give);
+        crate.cooking().setPending(pending - give * ratio);
+        if (Config.logReload) {
+            TaczAmmoData.LOGGER.info("[弹药数据] {} 弹药箱后台补特殊池 +{} 点（{}/{}），扣待分配 {} 点",
+                    sp.getName().getString(), give, SpecialPool.get(sp), SpecialPool.capacity(), give * ratio);
         }
     }
 

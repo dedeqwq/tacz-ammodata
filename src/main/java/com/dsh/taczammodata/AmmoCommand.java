@@ -97,9 +97,14 @@ public final class AmmoCommand {
                         .then(Commands.literal("reload").requires(src -> src.hasPermission(2)).executes(ctx -> {
                             AmmoWeights.reload();
                             EnergyStore.reloadCosts();
+                            SpecialPool.reload();
                             int n = AmmoWeights.size();
+                            int ng = SpecialPool.sizeGun();
+                            int eg = EnergyStore.sizeGun();
                             ctx.getSource().sendSuccess(() -> Component.literal(
-                                    "§a权重表已重载：" + n + " 个口径（能量成本表也一起重读了）"), false);
+                                    "§a权重表已重载：" + n + " 个口径（特殊口径 " + SpecialPool.size()
+                                            + " 条 / 按枪 " + ng + " 条，耗电按枪 " + eg
+                                            + " 条也一起重读了）"), false);
                             return n;
                         })
                         .then(Commands.literal("dump").executes(ctx -> {
@@ -269,6 +274,68 @@ public final class AmmoCommand {
                                                     "§a%s 设为 %d/%d", c.displayName,
                                                     AmmoDataStore.get(p, c), AmmoDataStore.capacity(p, c))), false);
                                             return amt;
-                                        })))));
+                                        }))))
+
+                // ===== 特殊池（隐藏弹药条）=====
+                // 2026-12-08 加：主人说「创造弹药箱没有 UI，自然用不了」。
+                //   特殊池是**故意隐藏**的（不能变成第 8 类弹药），所以它没有界面入口，
+                //   这里是唯一的查看/调整手段。创造盒只负责「无限」，池子的实际数值归命令管。
+                .then(Commands.literal("special")
+                        .executes(ctx -> {
+                            ServerPlayer p = ctx.getSource().getPlayerOrException();
+                            int cur = SpecialPool.getOrInit(p);
+                            int cap = SpecialPool.capacity();
+                            int n = SpecialPool.size();
+                            int ng = SpecialPool.sizeGun();
+                            ctx.getSource().sendSuccess(() -> Component.literal(
+                                    "§b===== 特殊口径弹药 ====="), false);
+                            ctx.getSource().sendSuccess(() -> Component.literal(String.format(
+                                    "§7点数：§f%d §7/ %d  §7(%d%%)",
+                                    cur, cap, cap <= 0 ? 0 : cur * 100 / cap)), false);
+                            ctx.getSource().sendSuccess(() -> Component.literal(String.format(
+                                    "§7已登记口径：§f%d §7条  §8(special_pool.json)", n)), false);
+                            ctx.getSource().sendSuccess(() -> Component.literal(String.format(
+                                    "§7按枪单独定价：§f%d §7条  §8(special_guns.json)", ng)), false);
+                            ctx.getSource().sendSuccess(() -> Component.literal(
+                                    "§8这些口径按点数结算，不占那 7 类弹药表"), false);
+                            return cur;
+                        })
+                        .then(Commands.literal("fill").requires(src -> src.hasPermission(2))
+                                .executes(ctx -> {
+                                    ServerPlayer p = ctx.getSource().getPlayerOrException();
+                                    SpecialPool.set(p, SpecialPool.capacity());
+                                    ctx.getSource().sendSuccess(() -> Component.literal(String.format(
+                                            "§a特殊口径已拉满：%d / %d",
+                                            SpecialPool.get(p), SpecialPool.capacity())), false);
+                                    return SpecialPool.get(p);
+                                }))
+                        .then(Commands.literal("set").requires(src -> src.hasPermission(2))
+                                .then(Commands.argument("amount", IntegerArgumentType.integer(0))
+                                        .executes(ctx -> {
+                                            ServerPlayer p = ctx.getSource().getPlayerOrException();
+                                            int amt = IntegerArgumentType.getInteger(ctx, "amount");
+                                            SpecialPool.set(p, amt);
+                                            ctx.getSource().sendSuccess(() -> Component.literal(String.format(
+                                                    "§a特殊口径设为 %d / %d",
+                                                    SpecialPool.get(p), SpecialPool.capacity())), false);
+                                            return amt;
+                                        })))
+                        .then(Commands.literal("cost")
+                                .executes(ctx -> {
+                                    ServerPlayer p = ctx.getSource().getPlayerOrException();
+                                    var held = p.getMainHandItem();
+                                    if (!SpecialPool.handles(held)) {
+                                        ctx.getSource().sendFailure(Component.literal(
+                                                "§c主手这把枪走那 7 类弹药表，不是特殊口径"));
+                                        return 0;
+                                    }
+                                    var id = SpecialPool.ammoIdOf(held);
+                                    int cost = SpecialPool.costOf(id);
+                                    int cur = SpecialPool.getOrInit(p);
+                                    ctx.getSource().sendSuccess(() -> Component.literal(String.format(
+                                            "§b口径 §f%s §7→ 每次换弹扣 §f%d §7点，当前还能换 §f%d §7次",
+                                            id, cost, cur / Math.max(1, cost))), false);
+                                    return cost;
+                                }))));
     }
 }

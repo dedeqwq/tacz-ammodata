@@ -337,8 +337,19 @@ public class EmergencyPackItem extends Item {
             if (gun.isEmpty()) {
                 continue;
             }
-            // 能量枪不吃弹药表（走电量），补给包跳过它
-            // 2026-11-19：改成带环境判定 —— 无电能环境下 fuel 枪走弹药表，就该补
+            // 特殊枪（能量枪 + special_pool.json 登记过的）不吃 7 类弹药表，
+            // 补给包补的是**特殊池**（隐藏弹药条），不是弹药表
+            if (SpecialPool.handles(gun)) {
+                int fbNeed = SpecialPool.lack(player);
+                if (fbNeed > 0) {
+                    int give = Math.min(fbNeed, budget);
+                    if (give > 0) {
+                        SpecialPool.add(player, give);
+                        budget -= give;
+                    }
+                }
+                continue;
+            }
             if (ReloadHandler.isEnergyGunFor(gun, player)) {
                 continue;
             }

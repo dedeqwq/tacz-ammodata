@@ -301,7 +301,7 @@ public class TaczAmmoData {
     }
 
     /** 构建标记：每次重打包手动改一下，启动日志里一眼能看出加载的是哪一版 */
-    public static final String BUILD_STAMP = "1.0.0-beta / 角色配色+拆卸器改字 / 2026-11-16 22:30";
+    public static final String BUILD_STAMP = "1.1.2-beta / 创造台全民化+殉爆开关 / 2026-12-10";
 
     private void commonSetup(final FMLCommonSetupEvent event) {
         LOGGER.info("[构建标记] {}", BUILD_STAMP);

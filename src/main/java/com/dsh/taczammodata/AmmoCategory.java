@@ -27,7 +27,7 @@ public enum AmmoCategory {
     SNIPER("sniper", "狙击弹"),
     MG("mg", "机枪弹"),
     SHOTGUN("shotgun", "霰弹"),
-    RPG("rpg", "特殊武器弹");
+    RPG("rpg", "重型武器弹");
 
     /** TaCZ gun index 里的 type 值 */
     public final String gunType;

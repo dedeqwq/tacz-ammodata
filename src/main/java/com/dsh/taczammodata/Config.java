@@ -39,8 +39,23 @@ public final class Config {
     private static final Map<AmmoCategory, ForgeConfigSpec.IntValue> DIAMOND = new EnumMap<>(AmmoCategory.class);
     private static final Map<AmmoCategory, ForgeConfigSpec.IntValue> NETHERITE = new EnumMap<>(AmmoCategory.class);
 
+    /**
+     * 弹药箱「各类分配比例」表。
+     *
+     * <p>2026-12-09 主人定：不许硬编码。原来是 AmmoCrateData 里写死的
+     * BASE_WEIGHT（手枪30 / 冲锋120 / 霰弹96 / 步枪90 / 狙击80 / 机枪150 / 重武24），
+     * 整合包作者调不了。现在按类别提到 {@code crate.share.<类>}。
+     *
+     * <p>语义：这七个数**只表示相对比例**，不表示绝对点数。
+     * 箱子总容量（crate.baseCapacity.*）会按这个比例切给各类。
+     */
+    private static final Map<AmmoCategory, ForgeConfigSpec.IntValue> CRATE_SHARE = new EnumMap<>(AmmoCategory.class);
+
     /** 默认值表：基础 / 铜 / 铁 / 金 / 钻石 / 下界合金 */
     private static final Map<AmmoCategory, int[]> DEFAULTS = new EnumMap<>(AmmoCategory.class);
+
+    /** 弹药箱各类分配比例的默认值（对应原来的 BASE_WEIGHT） */
+    private static final Map<AmmoCategory, Integer> CRATE_SHARE_DEFAULTS = new EnumMap<>(AmmoCategory.class);
 
     static {
         //             基础   铁    金    钻石   下界合金
@@ -67,6 +82,15 @@ public final class Config {
         DEFAULTS.put(AmmoCategory.SNIPER,  new int[]{120, 180, 240, 480, 960, 1920});
         DEFAULTS.put(AmmoCategory.MG,      new int[]{225, 340, 450, 900, 1800, 3600});
         DEFAULTS.put(AmmoCategory.RPG,     new int[]{36, 54, 72, 144, 288, 576});
+
+        // 弹药箱分配比例默认值（2026-11-14 主人定的那组，原 AmmoCrateData.BASE_WEIGHT）
+        CRATE_SHARE_DEFAULTS.put(AmmoCategory.PISTOL,  30);
+        CRATE_SHARE_DEFAULTS.put(AmmoCategory.SMG,    120);
+        CRATE_SHARE_DEFAULTS.put(AmmoCategory.SHOTGUN, 96);
+        CRATE_SHARE_DEFAULTS.put(AmmoCategory.RIFLE,   90);
+        CRATE_SHARE_DEFAULTS.put(AmmoCategory.SNIPER,  80);
+        CRATE_SHARE_DEFAULTS.put(AmmoCategory.MG,     150);
+        CRATE_SHARE_DEFAULTS.put(AmmoCategory.RPG,     24);
     }
 
     static {
@@ -89,13 +113,30 @@ public final class Config {
             BUILDER.pop();
         }
         BUILDER.pop();
+
+        // ===== 弹药箱的类别分配比例（2026-12-09 从 AmmoCrateData 提上来的）=====
+        BUILDER.comment("========== 弹药箱类别分配比例 ==========",
+                        "箱子总容量（见 crate.baseCapacity.*）按这七个数的比例切给各类。",
+                        "**只表示相对比例，不是绝对点数** —— 想让哪类占更多地方就把它的数调大。",
+                        "例：手枪 30、机枪 150 → 机枪分到的容量是手枪的 5 倍。",
+                        "全填 0 会让箱子没有容量，别这么干。")
+                .push("crate").push("share");
+        for (AmmoCategory c : AmmoCategory.values()) {
+            int share = CRATE_SHARE_DEFAULTS.getOrDefault(c, 10);
+            CRATE_SHARE.put(c, BUILDER
+                    .comment(c.displayName + " 的分配比例（默认 " + share + "）")
+                    .defineInRange(c.key(), share, 0, 1_000_000));
+        }
+        BUILDER.pop().pop();
     }
 
     // ==================== 行为开关 ====================
 
     private static final ForgeConfigSpec.BooleanValue LOG_RELOAD = BUILDER
-            .comment("换弹/消耗时是否打印日志（调试用）")
-            .define("logReload", true);
+            .comment("换弹/消耗时是否打印日志（调试用）",
+                    "2026-12-10 发布准备：默认改成 false，每次换弹都写日志会拖慢服务器、刷爆 latest.log",
+                    "真要排查问题再手动打开")
+            .define("logReload", false);
 
     private static final ForgeConfigSpec.BooleanValue SHOW_RELOAD_MESSAGE = BUILDER
             .comment("换弹时是否在物品栏上方显示剩余弹药")
@@ -393,6 +434,51 @@ public final class Config {
                     "默认 1200（1 分钟）。调大可避免偶尔充一次就永久算有电")
             .defineInRange("energy.detectWindow", 1200, 100, 240_000);
 
+    // ===== 2026-12-08：特殊池（隐藏弹药条）=====
+    //
+    // 原本是「能量枪无电降级池」，2026-12-08 升级成通用特殊池：
+    //   任何弹药口径对不上 7 类体系、或者不想让它污染普通弹药经济的枪，
+    //   只要在 special_pool.json 里登记口径，就吃这条池。
+    //
+    // 背景：无电环境里能量枪退回弹药表后，按 ammo_weights 扣点，但能量弹的
+    //   造价是普通弹的 5~10 倍，权重却一样（甚至落进 fallback=1），
+    //   导致「基础挂带塞 135 发」，价格和容量完全对不上。
+    //
+    // 设计：
+    //   · **隐藏弹药条** —— 不在 AmmoCategory 那 7 类里，弹药箱界面永远不显示
+    //   · 满池默认 100 点，**不受弹药袋 / 挂带等级影响，不可升级**
+    //   · **每次换弹按口径扣固定点数**，不按发数扣
+    //     （800 发大弹匣和单发枪一样对待，避免大弹匣白嫖）
+
+    private static final ForgeConfigSpec.IntValue SPECIAL_CAPACITY = BUILDER
+            .comment("特殊弹药口径的容量（点），默认 100",
+                    "这条池**不受弹药袋 / 挂带等级影响**，不可升级",
+                    "只对 special_pool.json 里登记过的口径生效")
+            .defineInRange("special.capacity", 100, 1, 100_000);
+
+    private static final ForgeConfigSpec.IntValue SPECIAL_DEFAULT = BUILDER
+            .comment("没在 special_pool.json 里登记的口径，每次换弹默认扣多少点",
+                    "默认 10")
+            .defineInRange("special.defaultCost", 10, 1, 1_000);
+
+    private static final ForgeConfigSpec.BooleanValue SPECIAL_HUD = BUILDER
+            .comment("特殊口径的 HUD 显示口径：",
+                    "true  = 显示「还能换几次」（剩余点数 ÷ 每次扣点）",
+                    "false = 不显示，只按点数结算")
+            .define("special.hud", true);
+
+    private static final ForgeConfigSpec.BooleanValue SPECIAL_CRATE = BUILDER
+            .comment("弹药箱「全部补满」之后，7 类都吃饱了，剩下的零头是否自动补给特殊口径",
+                    "★ 这件事**完全在后台做，界面上不出现第 8 类**，原有的 7 类行不变",
+                    "只在你点「全部补满」且 7 类全满时才触发，不会抢你手动分配的点数")
+            .define("special.crateFill", true);
+
+    private static final ForgeConfigSpec.IntValue SPECIAL_RATIO = BUILDER
+            .comment("多少「待分配点数」换 1 点特殊口径，默认 1（1:1）",
+                    "满池 100 点 = 100 点待分配点数，也就半份弹料的量",
+                    "调大 = 特殊枪更贵；调小 = 更便宜")
+            .defineInRange("special.crateRatio", 1, 1, 1000);
+
     // ===== 2026-11-19：全局弹药容量倍率 =====
     private static final ForgeConfigSpec.DoubleValue CAPACITY_MULTIPLIER = BUILDER
             .comment("========== 全局弹药容量倍率 ==========",
@@ -421,7 +507,68 @@ public final class Config {
     private static final ForgeConfigSpec.IntValue TUNE_WEIGHTS_FALLBACK = BUILDER
             .comment("口径权重表里没登记的弹，一发按多少『点』算",
                     "新枪包加了口径又懒得填表时，靠它兜底")
-            .defineInRange("tuning.weightsFallback", 1, 1, 2000);
+            .defineInRange("tuning.weightsFallback", 1, 1, 2_147_483_647);
+
+    private static final ForgeConfigSpec.IntValue TUNE_WEIGHTS_MIN = BUILDER
+            .comment("权重下限：表里填小于这个数的值会被压到这。",
+                    "默认 1 —— 小于 1 会让「点数 ÷ 权重」越算越多（打过 1 发反而涨弹药）",
+                    "0 = 不限制（⚠️ 0 会导致除零，非必要别动）")
+            .defineInRange("tuning.weightsMin", 1, 0, 2_147_483_647);
+
+    private static final ForgeConfigSpec.IntValue TUNE_WEIGHTS_MAX = BUILDER
+            .comment("权重上限：表里填大于这个数的值会被压到这。",
+                    "默认 2000000 —— 想给某把枪定「一发占满整个弹药袋」的超特权价，把它调大")
+            .defineInRange("tuning.weightsMax", 2_000_000, 1, 2_147_483_647);
+
+    // ===== 2026-12-09：危险方块（火焰/岩浆）判定参数 =====
+    //
+    // 以前这些全写死在 HazardUtil 里，整合包作者想让弹药对火更敏感
+    //   （或者干脆做成防火）都得改 jar。现在全部提上来。
+    private static final ForgeConfigSpec.IntValue TUNE_HAZARD_WARN_INTERVAL = BUILDER
+            .comment("========== 危险方块（火焰/岩浆）==========",
+                    "同一条「附近有热源」警告的静默间隔（tick，20 = 1 秒）",
+                    "默认 600（30 秒）。调小 = 提醒更勤；调大 = 更少打扰")
+            .defineInRange("tuning.hazard.warnIntervalTicks", 600, 0, 72_000);
+
+    private static final ForgeConfigSpec.IntValue TUNE_HAZARD_DETONATE_RADIUS = BUILDER
+            .comment("贴身自爆半径（格）：这个范围内有火/岩浆就当场炸掉",
+                    "默认 1（贴身 3×3×3）。调大 = 更容易炸；0 = 永不因火自爆")
+            .defineInRange("tuning.hazard.detonateRadius", 1, 0, 16);
+
+    private static final ForgeConfigSpec.IntValue TUNE_HAZARD_NEAR_RADIUS = BUILDER
+            .comment("近距扫描半径（格）：这个范围内有热源就警告",
+                    "默认 5。必须 ≤ 远距半径")
+            .defineInRange("tuning.hazard.nearRadius", 5, 0, 64);
+
+    private static final ForgeConfigSpec.IntValue TUNE_HAZARD_FAR_RADIUS = BUILDER
+            .comment("远距扫描半径（格）",
+                    "默认 16")
+            .defineInRange("tuning.hazard.farRadius", 16, 0, 128);
+
+    private static final ForgeConfigSpec.IntValue TUNE_HAZARD_NEAR_INTERVAL = BUILDER
+            .comment("近距扫描间隔（tick）。默认 40（2 秒）")
+            .defineInRange("tuning.hazard.nearScanIntervalTicks", 40, 1, 72_000);
+
+    private static final ForgeConfigSpec.IntValue TUNE_HAZARD_FAR_INTERVAL = BUILDER
+            .comment("远距扫描间隔（tick）。默认 200（10 秒）")
+            .defineInRange("tuning.hazard.farScanIntervalTicks", 200, 1, 72_000);
+
+    private static final ForgeConfigSpec.DoubleValue TUNE_HAZARD_NOTIFY_RANGE = BUILDER
+            .comment("警告广播给多少格内的玩家（格）。默认 24")
+            .defineInRange("tuning.hazard.notifyRange", 24.0, 1.0, 256.0);
+
+    private static final ForgeConfigSpec.BooleanValue TUNE_HAZARD_ENABLED = BUILDER
+            .comment("危险方块机制总开关：",
+                    "true  = 弹药遇火/岩浆自爆并警告（默认）",
+                    "false = 完全关掉（弹药不怕火了，适合纯 PvP 服）")
+            .define("tuning.hazard.enabled", true);
+
+    // ===== 2026-12-09：模块系统槽位数 =====
+    private static final ForgeConfigSpec.IntValue TUNE_MODULE_SLOTS = BUILDER
+            .comment("========== 模块系统 ==========",
+                    "每把枪能装几个模块（默认 6）",
+                    "只有 ModuleSystem 的数据层在读，调大不会崩，但别设成负数")
+            .defineInRange("tuning.moduleSlots", 6, 1, 64);
 
     private static final ForgeConfigSpec.IntValue TUNE_NANO_UNLOCK = BUILDER
             .comment("纳米通道解锁需要多少个纳米弹药（潜行右键）")
@@ -450,13 +597,36 @@ public final class Config {
             .defineInRange("tuning.stationPoints.small", 5_000, 0, 100_000_000);
 
     private static final ForgeConfigSpec.IntValue TUNE_EXPLOSION_CAP = BUILDER
-            .comment("普通弹药台的爆炸威力上限（默认 64，原版 TNT 才 4）",
-                    "⚠️ MC 的爆炸半径太大会直接卡死甚至崩游戏；想填 21 亿请自己负责")
-            .defineInRange("tuning.explosionPowerCap", 64, 4, Integer.MAX_VALUE);
+            .comment("普通弹药台的爆炸威力上限（默认 64 = 主人 12-10 定的一版上限，原版 TNT 才 4）",
+                    "⚠️ 超过 64 在原版里不会让范围变大，只会让计算量爆炸（4096 条射线 × 每个格子），",
+                    "   实测威力拉高会明显卡顿一下 —— 主人原话「直接填到 64，它的范围只有 64」")
+            .defineInRange("tuning.explosionPowerCap", 64, 4, 128);
     private static final ForgeConfigSpec.IntValue TUNE_EXPLOSION_CREATIVE = BUILDER
-            .comment("创造弹药台的爆炸威力（默认 500 = 主人的整活核弹）",
-                    "⚠️ 同上，超过几百基本就是自杀")
-            .defineInRange("tuning.creativeExplosionPower", 500, 4, Integer.MAX_VALUE);
+            .comment("创造弹药台的爆炸威力（默认 64 = 一版上限）",
+                    "⚠️ 同上一档，超过 64 换来的是卡顿而不是范围")
+            .defineInRange("tuning.creativeExplosionPower", 64, 4, 128);
+
+    // ===== 2026-12-10：弹药台两条爆炸路径，拆成两个独立开关 =====
+    //
+    // 主人原话（12-10 01:40）：
+    //   「苦力怕爆炸，它不跟着殉爆，也就这样吧……别等一个苦力怕进去把家炸了之后带着弹药箱一块爆了，
+    //    给某些稍微想作弊的玩家留条活路，只有附近有火有岩浆再爆是比较好」
+    //
+    // 所以默认行为是：
+    //   · 热源自爆（火/岩浆烤）→ 开
+    //   · 被爆炸波及殉爆（苦力怕/TNT/火箭弹）→ 关
+    //
+    // 为什么拆成两个：以前共用一个 hazardEnabled，关一个两个都没了。
+    //   主人要的是「怕苦力怕连爆，但保留散装弹药遇火会炸的设定」。
+    private static final ForgeConfigSpec.BooleanValue TUNE_STATION_DETONATE_HEAT = BUILDER
+            .comment("弹药台被火焰/岩浆烤到会不会自爆（默认 true）",
+                    "这是「散装弹药易燃易爆」的设定本体，建议留着")
+            .define("tuning.station.detonateOnHeat", true);
+    private static final ForgeConfigSpec.BooleanValue TUNE_STATION_DETONATE_CHAIN = BUILDER
+            .comment("弹药台被别的爆炸波及时会不会二次爆炸·殉爆（默认 false）",
+                    "主人 2026-12-10 定：默认关。苦力怕/火箭弹炸到台子只毁台子本身，不带着家一起走",
+                    "两条都关掉时，台子被点着、被炸都只是普通方块；提示文案改「爆破配置已关闭」")
+            .define("tuning.station.detonateOnChain", false);
 
     private static final ForgeConfigSpec.IntValue TUNE_CHARGE_INTERVAL = BUILDER
             .comment("挂带自动充电的扫描间隔（tick）。调大省性能，调小充得快")
@@ -558,7 +728,7 @@ public final class Config {
     /** 运行时缓存：每类弹药的价值倍率 */
     private static final Map<AmmoCategory, Integer> COST = new EnumMap<>(AmmoCategory.class);
 
-    public static boolean logReload = true;
+    public static boolean logReload = false;
     public static boolean showReloadMessage = true;
     public static boolean autoRefillOnSpawn = false;
 
@@ -642,6 +812,18 @@ public final class Config {
     /** 判定窗口（tick）：最近这么多 tick 内真充到过电，才算「有电环境」 */
     public static int energyDetectWindow = 1200;
 
+    // ===== 2026-12-08：特殊池（隐藏弹药条）=====
+    /** 特殊池容量（点），不可升级，弹药箱界面不显示 */
+    public static int specialCapacity = 100;
+    /** 没登记口径的默认扣点 */
+    public static int specialDefaultCost = 10;
+    /** 特殊池是否写 HUD（显示还能换几次） */
+    public static boolean specialHud = true;
+    /** 弹药箱「全部补满」后是否后台补特殊池 */
+    public static boolean specialCrateFill = true;
+    /** 多少待分配点数换 1 点特殊池 */
+    public static int specialCrateRatio = 1;
+
     /** 全局弹药容量倍率 */
     public static double capacityMultiplier = 1.0;
 
@@ -651,6 +833,9 @@ public final class Config {
     // 微调
     public static int refillThreshold = 8;
     public static int weightsFallback = 1;
+    /** 权重下限 / 上限（配置项 tuning.weightsMin / weightsMax） */
+    public static int weightsMin = 1;
+    public static int weightsMax = 2_000_000;
     public static int nanoUnlockCount = 10;
     public static double netheriteArmorBonus = 8.0;
     public static int stationCooldownTicks = 10;
@@ -661,8 +846,46 @@ public final class Config {
     public static int stationPointsSmall = 5_000;
     /** 爆炸威力上限（可随便填，后果自负） */
     public static int explosionPowerCap = 64;
-    public static int creativeExplosionPower = 500;
+    public static int creativeExplosionPower = 64;
+    /** 2026-12-10：弹药台被火/岩浆烤到会不会自爆 */
+    public static boolean stationDetonateHeat = true;
+    /** 2026-12-10：弹药台被别的爆炸波及时会不会殉爆（默认关） */
+    public static boolean stationDetonateChain = false;
+    /** 两条都关掉 = 完全不炸，文案要跟着变 */
+    public static boolean stationExplosionDisabled() {
+        return !stationDetonateHeat && !stationDetonateChain;
+    }
     public static int chargeScanInterval = 20;
+
+    // ===== 2026-12-09：危险方块（火焰/岩浆）运行时值 =====
+    public static boolean hazardEnabled = true;
+    public static int hazardWarnInterval = 600;
+    public static int hazardDetonateRadius = 1;
+    public static int hazardNearRadius = 5;
+    public static int hazardFarRadius = 16;
+    public static int hazardNearInterval = 40;
+    public static int hazardFarInterval = 200;
+    public static double hazardNotifyRange = 24.0;
+
+    /** 每把枪的模块槽位数（配置项 tuning.moduleSlots） */
+    public static int moduleSlots = 6;
+
+    /** 弹药箱各类分配比例（配置项 crate.share.*），启动时填充 */
+    private static final Map<AmmoCategory, Integer> CRATE_SHARE_RUNTIME = new EnumMap<>(AmmoCategory.class);
+
+    /**
+     * 弹药箱某一类的分配比例。
+     *
+     * <p>不再有「写死的那张 BASE_WEIGHT 表」—— 读的是 {@code crate.share.<类>}。
+     * 配置没加载完（早期调用）时退回内置默认值，保证不会算出 0 容量。
+     */
+    public static int crateShare(AmmoCategory c) {
+        Integer v = CRATE_SHARE_RUNTIME.get(c);
+        if (v == null) {
+            return CRATE_SHARE_DEFAULTS.getOrDefault(c, 10);
+        }
+        return Math.max(0, v);
+    }
 
     // ===== 生存弹药箱运行时值（2026-11-14 全部可配置）=====
     public static int crateBaseBasic = 300;
@@ -859,6 +1082,8 @@ public final class Config {
 
         TUNE_REFILL_THRESHOLD.set(refillThreshold);
         TUNE_WEIGHTS_FALLBACK.set(weightsFallback);
+        TUNE_WEIGHTS_MIN.set(weightsMin);
+        TUNE_WEIGHTS_MAX.set(weightsMax);
         TUNE_NANO_UNLOCK.set(nanoUnlockCount);
         TUNE_ARMOR_BONUS.set(netheriteArmorBonus);
         TUNE_STATION_COOLDOWN.set(stationCooldownTicks);
@@ -868,7 +1093,21 @@ public final class Config {
         TUNE_STATION_SMALL.set(stationPointsSmall);
         TUNE_EXPLOSION_CAP.set(explosionPowerCap);
         TUNE_EXPLOSION_CREATIVE.set(creativeExplosionPower);
+        TUNE_STATION_DETONATE_HEAT.set(stationDetonateHeat);
+        TUNE_STATION_DETONATE_CHAIN.set(stationDetonateChain);
         TUNE_CHARGE_INTERVAL.set(chargeScanInterval);
+        TUNE_HAZARD_ENABLED.set(hazardEnabled);
+        TUNE_HAZARD_WARN_INTERVAL.set(hazardWarnInterval);
+        TUNE_HAZARD_DETONATE_RADIUS.set(hazardDetonateRadius);
+        TUNE_HAZARD_NEAR_RADIUS.set(hazardNearRadius);
+        TUNE_HAZARD_FAR_RADIUS.set(hazardFarRadius);
+        TUNE_HAZARD_NEAR_INTERVAL.set(hazardNearInterval);
+        TUNE_HAZARD_FAR_INTERVAL.set(hazardFarInterval);
+        TUNE_HAZARD_NOTIFY_RANGE.set(hazardNotifyRange);
+        TUNE_MODULE_SLOTS.set(moduleSlots);
+        for (AmmoCategory c : AmmoCategory.values()) {
+            CRATE_SHARE.get(c).set(crateShare(c));
+        }
         CRATE_BASE_BASIC.set(crateBaseBasic);
         CRATE_BASE_INTERMEDIATE.set(crateBaseIntermediate);
         CRATE_BASE_ADVANCED.set(crateBaseAdvanced);
@@ -915,6 +1154,7 @@ public final class Config {
                         DIAMOND.get(c).get(),
                         NETHERITE.get(c).get()
                 });
+                CRATE_SHARE_RUNTIME.put(c, CRATE_SHARE.get(c).get());
             }
             logReload = LOG_RELOAD.get();
             showReloadMessage = SHOW_RELOAD_MESSAGE.get();
@@ -968,10 +1208,17 @@ public final class Config {
             energyForceAmmoMode = ENERGY_FORCE_AMMO.get();
             energyDetectInterval = ENERGY_DETECT_INTERVAL.get();
             energyDetectWindow = ENERGY_DETECT_WINDOW.get();
+            specialCapacity = SPECIAL_CAPACITY.get();
+            specialDefaultCost = SPECIAL_DEFAULT.get();
+            specialHud = SPECIAL_HUD.get();
+            specialCrateFill = SPECIAL_CRATE.get();
+            specialCrateRatio = SPECIAL_RATIO.get();
             capacityMultiplier = CAPACITY_MULTIPLIER.get();
             infiniteHudAmount = TUNE_INFINITE_HUD.get();
             refillThreshold = TUNE_REFILL_THRESHOLD.get();
             weightsFallback = TUNE_WEIGHTS_FALLBACK.get();
+            weightsMin = TUNE_WEIGHTS_MIN.get();
+            weightsMax = TUNE_WEIGHTS_MAX.get();
             nanoUnlockCount = TUNE_NANO_UNLOCK.get();
             netheriteArmorBonus = TUNE_ARMOR_BONUS.get();
             stationCooldownTicks = TUNE_STATION_COOLDOWN.get();
@@ -981,7 +1228,18 @@ public final class Config {
             stationPointsSmall = TUNE_STATION_SMALL.get();
             explosionPowerCap = TUNE_EXPLOSION_CAP.get();
             creativeExplosionPower = TUNE_EXPLOSION_CREATIVE.get();
+            stationDetonateHeat = TUNE_STATION_DETONATE_HEAT.get();
+            stationDetonateChain = TUNE_STATION_DETONATE_CHAIN.get();
             chargeScanInterval = TUNE_CHARGE_INTERVAL.get();
+            hazardEnabled = TUNE_HAZARD_ENABLED.get();
+            hazardWarnInterval = TUNE_HAZARD_WARN_INTERVAL.get();
+            hazardDetonateRadius = TUNE_HAZARD_DETONATE_RADIUS.get();
+            hazardNearRadius = TUNE_HAZARD_NEAR_RADIUS.get();
+            hazardFarRadius = TUNE_HAZARD_FAR_RADIUS.get();
+            hazardNearInterval = TUNE_HAZARD_NEAR_INTERVAL.get();
+            hazardFarInterval = TUNE_HAZARD_FAR_INTERVAL.get();
+            hazardNotifyRange = TUNE_HAZARD_NOTIFY_RANGE.get();
+            moduleSlots = TUNE_MODULE_SLOTS.get();
             crateBaseBasic = CRATE_BASE_BASIC.get();
             crateBaseIntermediate = CRATE_BASE_INTERMEDIATE.get();
             crateBaseAdvanced = CRATE_BASE_ADVANCED.get();

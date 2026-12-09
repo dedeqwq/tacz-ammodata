@@ -51,17 +51,33 @@ public class AmmoStationItem extends Item {
 
         int filled = AmmoDataStore.refillAll(player);
 
+        // 2026-12-08 修：便携版也漏了特殊池，和方块版同一个毛病。
+        //   「一键补满」得把能量枪那 11 条口径一起算上，否则手持能量枪右键就是空操作。
+        int spCap = SpecialPool.capacity();
+        int spBefore = SpecialPool.getOrInit(player);
+        int spAdded = 0;
+        if (Config.specialCrateFill && spBefore < spCap) {
+            SpecialPool.set(player, spCap);
+            spAdded = spCap - spBefore;
+        }
+
         if (player instanceof ServerPlayer sp) {
             AmmoNetwork.syncAll(sp);
         }
 
         if (Config.logReload) {
-            TaczAmmoData.LOGGER.info("[弹药台] 玩家 {} 补满 {}/{} 类弹药表",
-                    player.getName().getString(), filled, AmmoCategory.values().length);
+            TaczAmmoData.LOGGER.info("[弹药台] 玩家 {} 补满 {}/{} 类弹药表，特殊池 +{} → {}/{}",
+                    player.getName().getString(), filled, AmmoCategory.values().length,
+                    spAdded, SpecialPool.get(player), spCap);
         }
-        player.displayClientMessage(
-                Component.translatable("msg.tacz_ammodata.station_filled",
-                        filled, AmmoCategory.values().length), true);
+        if (spAdded > 0) {
+            player.displayClientMessage(Component.literal(String.format(
+                    "§a已补满 %d 类弹药表", filled)), true);
+        } else {
+            player.displayClientMessage(
+                    Component.translatable("msg.tacz_ammodata.station_filled",
+                            filled, AmmoCategory.values().length), true);
+        }
 
         player.getCooldowns().addCooldown(this, Config.stationCooldownTicks);
         return InteractionResultHolder.success(stack);
@@ -71,7 +87,13 @@ public class AmmoStationItem extends Item {
     public void appendHoverText(ItemStack stack, Level level, List<Component> tooltip, TooltipFlag flag) {
         tooltip.add(Component.translatable("tooltip.tacz_ammodata.station.1"));
         tooltip.add(Component.translatable("tooltip.tacz_ammodata.station.2"));
-        tooltip.add(Component.translatable("tooltip.tacz_ammodata.station.3"));
+        // 2026-12-10：便携版本身不会炸，殉爆关掉后更不该挂恐吓文案
+        if (Config.stationExplosionDisabled()) {
+            tooltip.add(Component.literal("§b爆破配置已关闭 —— 不会殉爆")
+                    .withStyle(ChatFormatting.AQUA));
+        } else {
+            tooltip.add(Component.translatable("tooltip.tacz_ammodata.station.3"));
+        }
         tooltip.add(Component.literal("§7你手里拿的就是推荐的那款：随身补，不用摆放")
                 .withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.literal("§c§m但我还是想放个箱子在地上试试")

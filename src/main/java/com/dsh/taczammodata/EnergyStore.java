@@ -163,15 +163,30 @@ public final class EnergyStore {
 
     // ==================== 能量弹药 → 换弹耗电 ====================
     //
-    // 表里的数字是主人 2026-11-08 按“电池造价”拍的：
-    //   S1/S2/S3 动力电池 1000/2000/5000，S6 反应堆核心 100000（电不够就换不了）
-    //   沃芬 T1/T2/T3 高能电池 5000/3500/1500
-    //   纳米仓储 6000/1200/4000（走能量池，不占实弹表）
+    // 2026-12-09：这张表**彻底外置**了。
+    // 以前代码里还有一份 putDefaults() 硬编码 10 条，等于「整合包作者改了 json 也白改，
+    // 读失败就退回老祖宗写的 10 条」，而且新装枪包的电池根本不在里面。
+    // 现在默认值唯一的来源就是 jar 里的 data/tacz_ammodata/energy_costs.json ——
+    // 想改就改 config 里那份，代码里一个数字都不留。
 
     private static final Map<String, Integer> FUEL_COST = new HashMap<>();
 
+    /**
+     * 按枪覆盖：枪 id -> 这把枪换一次弹要多少 RF（**优先于口径价**）。
+     *
+     * <p>2026-12-09 加。起因：{@code applied_armorer:fluix_battery} 被两把枪共用 ——
+     * EMG-原型 外骨骼机枪 和 HMG-22，主人要分别定成 40 万 / 20 万，一个口径一个价做不到。
+     *
+     * <p>跟 {@code special_guns.json}（特殊池那侧）对称：一层按口径，一层按枪。
+     * 表放 {@code config/tacz_ammodata/energy_gun_costs.json}，整合包作者能改。
+     */
+    private static final Map<String, Integer> GUN_COST = new HashMap<>();
+
     private static final String COST_RESOURCE = "/data/tacz_ammodata/energy_costs.json";
     private static final String COST_NAME = "energy_costs.json";
+
+    private static final String GUN_COST_RESOURCE = "/data/tacz_ammodata/energy_gun_costs.json";
+    private static final String GUN_COST_NAME = "energy_gun_costs.json";
     private static boolean costsLoaded = false;
 
     /** 配置目录里的能量弹药成本表 */
@@ -180,17 +195,38 @@ public final class EnergyStore {
                 .resolve("tacz_ammodata").resolve(COST_NAME);
     }
 
+    /** 配置目录里的「按枪覆盖」耗电表 */
+    public static java.nio.file.Path gunCostFile() {
+        return net.minecraftforge.fml.loading.FMLPaths.CONFIGDIR.get()
+                .resolve("tacz_ammodata").resolve(GUN_COST_NAME);
+    }
+
+    /**
+     * 读 jar 内置的默认表。
+     *
+     * <p>只在「config 里那份不存在」或「读失败」时用，作为兜底。
+     * 内容是 jar 里的 {@code energy_costs.json}，不是写死在代码里的常量。
+     */
     private static void putDefaults(Map<String, Integer> m) {
-        m.put("trisdyna:emx_b1", 100_000);
-        m.put("trisdyna:emx_b2", 200_000);
-        m.put("trisdyna:emx_b3", 500_000);
-        m.put("trisdyna:emx_b6", 10_000_000);
-        m.put("fmic:battery1", 500_000);
-        m.put("fmic:battery2", 350_000);
-        m.put("fmic:battery3", 150_000);
-        m.put("fmic:nano_t1", 600_000);
-        m.put("fmic:nano_t2", 120_000);
-        m.put("fmic:nano_t3", 400_000);
+        try (java.io.InputStream in = EnergyStore.class.getResourceAsStream(COST_RESOURCE)) {
+            if (in == null) {
+                return;
+            }
+            String json = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            com.google.gson.JsonElement root = com.google.gson.JsonParser.parseString(json);
+            if (root.isJsonObject()) {
+                for (Map.Entry<String, com.google.gson.JsonElement> e : root.getAsJsonObject().entrySet()) {
+                    if (e.getKey().startsWith("_")) {
+                        continue;
+                    }
+                    if (e.getValue().isJsonPrimitive() && e.getValue().getAsJsonPrimitive().isNumber()) {
+                        m.put(e.getKey(), Math.max(0, e.getValue().getAsInt()));
+                    }
+                }
+            }
+        } catch (Exception e) {
+            TaczAmmoData.LOGGER.error("[弹药数据] jar 内置 energy_costs.json 读取失败：{}", COST_RESOURCE, e);
+        }
     }
 
     private static synchronized void ensureCosts() {
@@ -209,6 +245,7 @@ public final class EnergyStore {
      */
     public static synchronized void reloadCosts() {
         FUEL_COST.clear();
+        GUN_COST.clear();
         putDefaults(FUEL_COST);
         java.nio.file.Path file = costFile();
         try {
@@ -224,6 +261,11 @@ public final class EnergyStore {
                 com.google.gson.JsonElement root = com.google.gson.JsonParser.parseReader(r);
                 if (root.isJsonObject()) {
                     for (Map.Entry<String, com.google.gson.JsonElement> e : root.getAsJsonObject().entrySet()) {
+                        // 2026-12-09：跳过 _ 开头的说明字段，跟 special_pool.json 一个规矩。
+                        // 以前没跳，靠「说明是字符串不是数字」侥幸避开；写个数字注释就炸。
+                        if (e.getKey().startsWith("_")) {
+                            continue;
+                        }
                         if (e.getValue().isJsonPrimitive() && e.getValue().getAsJsonPrimitive().isNumber()) {
                             FUEL_COST.put(e.getKey(), Math.max(0, e.getValue().getAsInt()));
                         }
@@ -236,7 +278,40 @@ public final class EnergyStore {
             FUEL_COST.clear();
             putDefaults(FUEL_COST);
         }
+        reloadGunCosts();
         costsLoaded = true;
+    }
+
+    /** 读「按枪覆盖」耗电表；文件不存在就先从 jar 里拷一份出来 */
+    private static void reloadGunCosts() {
+        java.nio.file.Path file = gunCostFile();
+        try {
+            if (!java.nio.file.Files.exists(file)) {
+                java.nio.file.Files.createDirectories(file.getParent());
+                String json;
+                try (java.io.InputStream in = EnergyStore.class.getResourceAsStream(GUN_COST_RESOURCE)) {
+                    json = in == null ? "{}" : new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                }
+                java.nio.file.Files.writeString(file, json, java.nio.charset.StandardCharsets.UTF_8);
+            }
+            try (java.io.Reader r = java.nio.file.Files.newBufferedReader(file, java.nio.charset.StandardCharsets.UTF_8)) {
+                com.google.gson.JsonElement root = com.google.gson.JsonParser.parseReader(r);
+                if (root.isJsonObject()) {
+                    for (Map.Entry<String, com.google.gson.JsonElement> e : root.getAsJsonObject().entrySet()) {
+                        if (e.getKey().startsWith("_")) {
+                            continue;
+                        }
+                        if (e.getValue().isJsonPrimitive() && e.getValue().getAsJsonPrimitive().isNumber()) {
+                            GUN_COST.put(e.getKey(), Math.max(0, e.getValue().getAsInt()));
+                        }
+                    }
+                }
+            }
+            TaczAmmoData.LOGGER.info("[弹药数据] 按枪耗电表已载入：{} 条（{}）", GUN_COST.size(), file);
+        } catch (Exception e) {
+            TaczAmmoData.LOGGER.error("[弹药数据] 按枪耗电表读取失败：{}", file, e);
+            GUN_COST.clear();
+        }
     }
 
     /** 这种能量弹药换一次弹要多少 RF；没登记过就用配置里的默认值 */
@@ -246,6 +321,37 @@ public final class EnergyStore {
         }
         ensureCosts();
         return FUEL_COST.getOrDefault(ammoId.toString(), Config.energyFuelCostDefault);
+    }
+
+    /**
+     * **这把枪**换一次弹要多少 RF。
+     *
+     * <p>查表顺序（2026-12-09 加第一层）：
+     * <ol>
+     *   <li>{@code energy_gun_costs.json} 里按**枪 id** 登记的值 —— 最高优先，
+     *       用来给共用同一电池的两把枪分开定价</li>
+     *   <li>否则按口径查 {@code energy_costs.json}</li>
+     *   <li>都没有 → {@code energy.reloadCost.default}</li>
+     * </ol>
+     */
+    public static int fuelCostFor(com.tacz.guns.api.item.IGun gunApi, net.minecraft.world.item.ItemStack gun, ResourceLocation ammoId) {
+        if (gunApi != null && gun != null && !gun.isEmpty()) {
+            ResourceLocation gid = gunApi.getGunId(gun);
+            if (gid != null) {
+                ensureCosts();
+                Integer perGun = GUN_COST.get(gid.toString());
+                if (perGun != null) {
+                    return perGun;
+                }
+            }
+        }
+        return fuelCost(ammoId);
+    }
+
+    /** 按枪耗电表登记了多少条（命令回显用） */
+    public static int sizeGun() {
+        ensureCosts();
+        return GUN_COST.size();
     }
 
     // ==================== 能量弹药识别 ====================

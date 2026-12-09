@@ -65,17 +65,15 @@ public final class AmmoCrateData {
     private static final String KEY_GENERIC = "Generic";
     private static final String KEY_UPGRADE = "Upgrade";
 
-    /** 各类的基础权重，用来把档位总容量按比例分下去（2026-11-14 主人定的 300/600/1000/2000 梯度） */
-    private static final Map<AmmoCategory, Integer> BASE_WEIGHT = new EnumMap<>(AmmoCategory.class);
-
-    static {
-        BASE_WEIGHT.put(AmmoCategory.PISTOL, 30);
-        BASE_WEIGHT.put(AmmoCategory.SMG, 120);
-        BASE_WEIGHT.put(AmmoCategory.SHOTGUN, 96);
-        BASE_WEIGHT.put(AmmoCategory.RIFLE, 90);
-        BASE_WEIGHT.put(AmmoCategory.SNIPER, 80);
-        BASE_WEIGHT.put(AmmoCategory.MG, 150);
-        BASE_WEIGHT.put(AmmoCategory.RPG, 24);
+    /**
+     * 某一类的分配比例。
+     *
+     * <p>2026-12-09 主人定：不许硬编码。原来这里是写死的一张 BASE_WEIGHT
+     * （手枪30 / 冲锋120 / 霰弹96 / 步枪90 / 狙击80 / 机枪150 / 重武24），
+     * 整合包作者改不了。现在读 {@code crate.share.<类>}。
+     */
+    private static int baseWeight(AmmoCategory c) {
+        return Config.crateShare(c);
     }
 
     /** 老存档的通用弹药点（新逻辑已迁到 pending，留字段只为兼容读写） */
@@ -160,7 +158,7 @@ public final class AmmoCrateData {
         int weightSum = 0;
         for (AmmoCategory x : AmmoCategory.values()) {
             if (tier.allows(x)) {
-                weightSum += BASE_WEIGHT.getOrDefault(x, 0);
+                weightSum += baseWeight(x);
             }
         }
         if (weightSum <= 0) {
@@ -175,7 +173,7 @@ public final class AmmoCrateData {
             if (!tier.allows(x)) {
                 continue;
             }
-            acc += BASE_WEIGHT.getOrDefault(x, 0);
+            acc += baseWeight(x);
             int now = (int) ((long) total * acc / weightSum);
             if (x == c) {
                 return Math.max(0, now - before);

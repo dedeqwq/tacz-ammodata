@@ -71,8 +71,6 @@ public final class AmmoHudOverlay implements IGuiOverlay {
         }
     }
 
-    private static int DEBUG_COUNTER = 0;
-
     private AmmoHudOverlay() {
     }
 
@@ -219,20 +217,6 @@ public final class AmmoHudOverlay implements IGuiOverlay {
         int panelH = totalHeight(cats.length);
         graphics.fill(originX, originY, originX + panelW, originY + panelH,
                 opaque(Config.colorCellBg));
-
-        // ===== 临时诊断（2026-11-22，确认条为什么看不见）=====
-        // 每 256 帧往日志写一次关键值，查完就删
-        if ((DEBUG_COUNTER++ & 0xFF) == 0 && cats.length > 0) {
-            AmmoCategory c0 = cats[0];
-            int a0 = AmmoNetwork.ClientAmmoCache.amount(c0);
-            int cp0 = AmmoNetwork.ClientAmmoCache.capacity(c0);
-            float r0 = cp0 > 0 ? Math.min(1.0f, a0 / (float) cp0) : 0f;
-            TaczAmmoData.LOGGER.info(
-                    "[HUD-DEBUG] cell={} barH={} segs={} showBar={} | {} amt={} cap={} ratio={} | barY={} originY={}",
-                    cell, barH, segs, Config.showBar,
-                    c0.key(), a0, cp0, r0,
-                    originY + cell - barH - 1, originY);
-        }
 
         for (int i = 0; i < cats.length; i++) {
             AmmoCategory c = cats[i];

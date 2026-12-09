@@ -93,6 +93,10 @@ public class CreativeAmmoBoxItem extends Item {
         AmmoDataStore.set(sp, cat, AmmoDataStore.capacity(sp, cat));
         AmmoNetwork.syncAll(sp);
 
+        // ⚠️ 2026-12-08：单类型盒解放的是 7 类里的一类，**对特殊枪无效**。
+        //   这里不改特殊池 —— 特殊枪不属于任何一类，用单类型盒解放它没有语义。
+        //   想让能量枪无限，请用全类型盒或单枪盒。
+
         return InteractionResultHolder.success(box);
     }
 

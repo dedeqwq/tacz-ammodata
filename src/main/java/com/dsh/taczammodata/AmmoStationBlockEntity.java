@@ -57,10 +57,19 @@ public class AmmoStationBlockEntity extends BlockEntity {
      *   从头到尾没人读 —— 改了不生效。
      */
     public float explosionPower() {
-        if (creativePlaced) {
-            return (float) Math.max(4, Config.creativeExplosionPower);
+        // 2026-12-10：威力封顶按原版实际能炸的上限来。
+        //   主人原话：「游戏版本上限是多高？那就填到上限吧，比如说你看它爆炸威力，
+        //   它终究只有 64，那就直接填到 64，它的范围只有 64，那就是 64」
+        //   原版 Explosion 用 4096 条射线遍历，起始长度 = radius × (0.7~1.3)，
+        //   所以 radius 直接决定范围，64 就是主人定的上限。
+        //   两条爆炸路径都关掉时返回 0 兜底，任何漏掉的路径也炸不起来。
+        if (Config.stationExplosionDisabled()) {
+            return 0.0F;
         }
-        float cap = (float) Math.max(4, Config.explosionPowerCap);
+        if (creativePlaced) {
+            return (float) Math.max(4, Math.min(64, Config.creativeExplosionPower));
+        }
+        float cap = (float) Math.max(4, Math.min(64, Config.explosionPowerCap));
         return Math.min(cap, 4.0F + points / 500.0F);
     }
 
@@ -129,7 +138,9 @@ public class AmmoStationBlockEntity extends BlockEntity {
     public void load(CompoundTag tag) {
         super.load(tag);
         points = tag.contains(TAG_POINTS) ? tag.getInt(TAG_POINTS) : 0;   // 2026-11-16 修（C6）：缺省 0，不再回落成满容量
-        creativePlaced = tag.getBoolean(TAG_CREATIVE);
+        // 2026-12-10：老存档里生存放的台子存的是 false，读档时一并升级成创造台，
+        //   否则玩家得把它挖了重放才生效。新逻辑下这个标记恒 true。
+        creativePlaced = true;
     }
 
 }

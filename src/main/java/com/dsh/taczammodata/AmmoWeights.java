@@ -48,11 +48,28 @@ import java.util.TreeMap;
  */
 public final class AmmoWeights {
 
-    /** 允许的权重范围：小于 1 会把点数越算越多；上限放宽到 2000 是为了「一发占 120 格」这种特权枪 */
-    public static final int MIN_WEIGHT = 1;
-    public static final int MAX_WEIGHT = 2000;
-    /** 没登记的口径按这个算 */
-    public static final int FALLBACK = 1;
+    /**
+     * 权重下限 / 上限。
+     *
+     * <p>2026-12-09 主人定：**这里的一切都不许硬编码** —— 整合包作者要能给某个口径
+     * 定「一发占满整个袋子」或者「几乎不占地方」，所以上下限提到 Config：
+     * {@code tuning.weightsMin} / {@code tuning.weightsMax}。
+     *
+     * <p>下限的物理意义：小于 1 会让「点数 ÷ 权重」越算越多（打过一发反而涨弹药）。
+     * 上限的物理意义：超出 int 范围会溢出成负数。
+     */
+    private static int minWeight() {
+        return Config.weightsMin;
+    }
+
+    private static int maxWeight() {
+        return Math.max(minWeight(), Config.weightsMax);
+    }
+
+    /** 兼容旧调用点：内部一律走 {@link #minWeight()} */
+    private static int minWeightCompat() {
+        return Math.max(1, minWeight());
+    }
 
     private static final String DEFAULT_RESOURCE = "/data/tacz_ammodata/ammo_weights.json";
     private static final String CONFIG_SUBDIR = "tacz_ammodata";
@@ -112,7 +129,7 @@ public final class AmmoWeights {
             TaczAmmoData.LOGGER.info("[弹药数据] 口径权重表已载入：{} 个口径（{}）", WEIGHTS.size(), file);
         } catch (Exception e) {
             TaczAmmoData.LOGGER.error("[弹药数据] 口径权重表读取失败，本次全部按 {} 点算：{}",
-                    FALLBACK, file, e);
+                    Config.weightsFallback, file, e);
             WEIGHTS.clear();
         }
 
@@ -149,9 +166,12 @@ public final class AmmoWeights {
                 continue;
             }
             int w = v.getAsInt();
-            int clamped = Math.max(MIN_WEIGHT, Math.min(w, MAX_WEIGHT));
+            int lo = minWeight();
+            int hi = maxWeight();
+            int clamped = Math.max(lo, Math.min(w, hi));
             if (clamped != w) {
-                TaczAmmoData.LOGGER.warn("[弹药数据] 权重表 {} = {} 超出范围，按 {} 算", e.getKey(), w, clamped);
+                TaczAmmoData.LOGGER.warn("[弹药数据] 权重表 {} = {} 超出范围 [{}, {}]，按 {} 算",
+                        e.getKey(), w, lo, hi, clamped);
             }
             target.put(e.getKey(), clamped);
         }
@@ -236,7 +256,8 @@ public final class AmmoWeights {
 
     /** 发数 → 点数（装填、补给包给弹的时候用） */
     public static int points(int rounds, int weight) {
-        return Math.max(0, rounds) * Math.max(MIN_WEIGHT, weight);
+        return (int) Math.min(Integer.MAX_VALUE,
+                (long) Math.max(0, rounds) * Math.max(minWeightCompat(), weight));
     }
 
     /** 调试：整张表 */

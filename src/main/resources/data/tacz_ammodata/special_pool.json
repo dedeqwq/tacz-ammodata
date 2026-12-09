@@ -1,0 +1,13 @@
+{
+  "_说明": "特殊口径扣点表。这些口径不走那 7 类弹药表，按每次换弹扣固定点数结算。满池 100 点。",
+  "_怎么加新枪": "把弹药口径（namespace:path）加进来，填每次换弹扣几点，改完 /ammodata weights reload 即可。",
+  "_四档": "满池 100 点，消耗分四档：10（换10次）/ 20（换5次）/ 30（换3次）/ 100（换1次，一次掏空）",
+  "_按枪分开定价": "同一个口径被多把枪共用、却要分开定价时，写进 special_guns.json，那里优先于这里。",
+  "applied_armorer:melee": 100,
+  "create_armorer:melee_weapon": 100,
+  "cyber_armorer:melee": 100,
+  "suffuse:120mm": 100,
+  "applied_armorer:fluix_battery": 20,
+  "wz:hvpc": 20,
+  "ccrp:thunder_cell": 10
+}

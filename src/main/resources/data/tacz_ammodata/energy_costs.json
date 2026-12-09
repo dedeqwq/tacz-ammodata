@@ -1,4 +1,11 @@
 {
+  "_说明": "能量弹药换弹耗电表（RF）。键是弹药口径，值是「换一次弹」要多少 RF。表里没有的口径回落到 config 里的 energy.reloadCost.default。",
+  "_fuel和magazine的区别": "reload.type=fuel 的枪（电池/充能类）：一次换弹 = 扣电池 = 填满整匣，只收一次钱，就是这里的值。reload.type=magazine 的枪：按发扣，每发 = 这个值 ÷ 弹匣容量。",
+  "_按枪覆盖": "同一个口径被多把枪共用、却要分开定价时，写进 energy_gun_costs.json，那里优先于这里。",
+  "_改完怎么生效": "游戏里敲 /ammodata weights reload，不用重启。",
+  "applied_armorer:fluix_battery": 200000,
+  "wz:hvpc": 300000,
+  "ccrp:thunder_cell": 50000,
   "trisdyna:emx_b1": 100000,
   "trisdyna:emx_b2": 200000,
   "trisdyna:emx_b3": 500000,
@@ -8,5 +15,6 @@
   "fmic:battery3": 150000,
   "fmic:nano_t1": 600000,
   "fmic:nano_t2": 120000,
-  "fmic:nano_t3": 400000
+  "fmic:nano_t3": 400000,
+  "eos:battery": 500000
 }

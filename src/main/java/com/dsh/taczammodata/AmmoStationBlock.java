@@ -88,9 +88,14 @@ public class AmmoStationBlock extends Block implements EntityBlock {
                             @javax.annotation.Nullable net.minecraft.world.entity.LivingEntity placer,
                             ItemStack stack) {
         super.setPlacedBy(level, pos, state, placer, stack);
-        // 创造模式放下的台子记一笔：殉爆直接当核弹（威力 100）
+        // 2026-12-10 主人定：这方块就叫「创造弹药箱」，不管谁在哪个模式放下，一律算创造台。
+        //   以前只有创造模式放的才算，生存放的 points=0 →
+        //     ① 右键补弹被「台子里没有弹药点了」挡住（隐性 bug）
+        //     ② 被苦力怕/火焰烤时威力 = 4 + 0/500 = 4，跟 TNT 一样（主人说的「威力好少」）
+        //   现在统一成创造台：补弹无限、殉爆按 creativeExplosionPower。
+        //   不想要核弹请关 tuning.station.detonate。
         if (!level.isClientSide() && level.getBlockEntity(pos) instanceof AmmoStationBlockEntity be) {
-            be.setCreativePlaced(placer instanceof Player player && player.isCreative());
+            be.setCreativePlaced(true);
         }
     }
 
@@ -197,33 +202,41 @@ public class AmmoStationBlock extends Block implements EntityBlock {
             return InteractionResult.SUCCESS;
         }
 
-        // ===== 默认：一键补满全部（点数制：从台内扣）=====
-        // 2026-11-09 主人要求：创造台对谁都无限 —— 创造模式放的台子一律不扣点，
-        // 创造模式玩家操作普通台也不扣。
-        boolean infinite = player.isCreative() || station.isCreativePlaced();
-        int budget = infinite ? Integer.MAX_VALUE : station.getPoints();
-        if (budget <= 0) {
-            player.displayClientMessage(Component.literal(
-                    "§c台子里没有弹药点了 —— 拿子弹右键存一些进来")
-                    .withStyle(net.minecraft.ChatFormatting.RED), true);
-            return InteractionResult.SUCCESS;
+        // ===== 默认：一键补满全部 =====
+        // 2026-12-10 主人定：这方块就叫「创造弹药箱」，那它**永远是创造台** ——
+        //   生存模式放下来的也是。不管谁放的、谁用的，一律不扣点、不看台内点数。
+        //   （以前是「创造模式放的才无限，生存放的初始 0 点」，主人说这叫隐性 bug）
+        //   既然恒无限，点数机制在这条路径上彻底不参与：不读、不扣、不校验。
+        int spent = AmmoDataStore.refillAllWithBudget(player, Integer.MAX_VALUE);
+
+        // ===== 特殊池（能量枪那 11 条口径）=====
+        // 2026-12-08 修（主人：「创造弹药箱依旧没法右键」）。
+        //   上面这行只补 7 类**实体弹药表**，特殊池一点不碰。
+        //   于是：7 类表早就满了 → spent 恒为 0 → 台子看起来「右键没反应」，
+        //   手里的能量枪照样打不动（特殊池还在一点点往下掉）。
+        //   创造台对谁都无限，顺手把隐藏池也拉满，这才是主人要的「一键补满」。
+        int spCap = SpecialPool.capacity();
+        int spBefore = SpecialPool.getOrInit(sp);
+        int spAdded = 0;
+        if (Config.specialCrateFill && spBefore < spCap) {
+            SpecialPool.set(sp, spCap);
+            spAdded = spCap - spBefore;
         }
 
-        int spent = AmmoDataStore.refillAllWithBudget(player, budget);
-        if (!infinite) {
-            station.setPoints(station.getPoints() - spent);
-        }
         AmmoNetwork.syncAll(sp);
 
         if (Config.logReload) {
-            TaczAmmoData.LOGGER.info("[弹药台] 玩家 {} 补满弹药表，消耗 {} 弹药点，台内剩 {}",
-                    player.getName().getString(), spent, station.getPoints());
+            TaczAmmoData.LOGGER.info("[弹药台] 玩家 {} 补满弹药表（创造台·不扣点），补了 {} 点，特殊池 +{} → {}/{}",
+                    player.getName().getString(), spent,
+                    spAdded, SpecialPool.get(sp), spCap);
         }
-        if (spent > 0) {
-            player.displayClientMessage(Component.literal(String.format(
-                    "§a已补满（消耗 %d 弹药点，台内剩 %d）", spent, station.getPoints())), true);
+        // 2026-12-08 主人定：文案不主动提特殊池，玩家视角只有「弹药够了没有」。
+        // 2026-12-10：创造台不扣点，所以文案不再写「消耗 N 弹药点」。
+        if (spent > 0 || spAdded > 0) {
+            player.displayClientMessage(Component.literal(
+                    "§a已补满（创造台 · 不扣点）"), true);
         } else {
-            player.displayClientMessage(Component.literal("§7弹药表都是满的")
+            player.displayClientMessage(Component.literal("§7弹药都是满的")
                     .withStyle(net.minecraft.ChatFormatting.GRAY), true);
         }
 

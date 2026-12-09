@@ -90,6 +90,10 @@ public class AmmoCrateBlockEntity extends BlockEntity {
      * 所以空箱子挨炸只是普通爆炸，塞满的箱子才是真的会炸出一片坑。
      */
     public float explosionPower() {
+        // 2026-12-10：两条爆炸路径都关掉时返回 0 兜底（和弹药台同一套规矩）
+        if (Config.stationExplosionDisabled()) {
+            return 0.0F;
+        }
         int points = data.totalPoints() + cooking.pending();
         // 输入槽里还有货，多少也算点燃料
         if (!cooking.fuel().isEmpty()) {
@@ -98,7 +102,8 @@ public class AmmoCrateBlockEntity extends BlockEntity {
         if (!cooking.ammoInput().isEmpty()) {
             points += cooking.ammoInput().getCount() * 4;
         }
-        float cap = (float) Math.max(4, Config.explosionPowerCap);
+        // 2026-12-10：跟弹药台统一封顶到 64（主人定的一版上限）
+        float cap = (float) Math.max(4, Math.min(64, Config.explosionPowerCap));
         return Math.min(cap, 4.0F + points / 500.0F);
     }
 

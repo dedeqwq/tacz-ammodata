@@ -1,0 +1,11 @@
+{
+  "_说明": "特殊池「按枪」扣点表。这里的值优先于 special_pool.json 的口径价。给两把枪共用同一电池、却要分开定价的情况用。满池 100 点。",
+  "_怎么用": "键是枪 id（namespace:path，就是 index/guns 里的那个名字，不是 _data），值是这把枪每次换弹扣几点。改完 /ammodata weights reload 即可。",
+  "_四档": "满池 100 点，消耗分四档：10（换10次）/ 20（换5次）/ 30（换3次）/ 100（换1次，一次掏空）",
+  "_为什么需要这张表": "special_pool.json 是按弹药口径扣点的。applied_armorer:fluix_battery 被两把枪共用（EMG-原型 外骨骼机枪 / HMG-22），wz:hvpc 也被两把共用（造风者 无限 / 行刑者 弹匣），一个口径一个价没法同时满足。",
+  "applied_armorer:moritz_mg_emg_prototype": 20,
+  "applied_armorer:moritz_mg_hmg22": 20,
+  "jak:jak_deathmarch": 20,
+  "nmw3:stormender": 20,
+  "ccrp:mp9_thunder": 10
+}

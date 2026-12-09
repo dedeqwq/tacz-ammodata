@@ -44,8 +44,13 @@ public class CrateUpgradeItem extends Item {
     @Override
     public InteractionResult onItemUseFirst(ItemStack stack, UseOnContext context) {
         Level level = context.getLevel();
+        // ⚠️ 2026-12-09 修（同 AmmoMaterialItem）：客户端别再无条件抢先。
+        //   onItemUseFirst 跑在 block.use() 之前，非 PASS 就吃掉整条链。
+        //   只有「点的是弹药箱」才在客户端抢先，否则 PASS 让方块自己处理。
         if (level.isClientSide()) {
-            return InteractionResult.SUCCESS;
+            return level.getBlockState(context.getClickedPos()).getBlock() instanceof AmmoCrateBlock
+                    ? InteractionResult.SUCCESS
+                    : InteractionResult.PASS;
         }
         Player player = context.getPlayer();
         if (player == null) {

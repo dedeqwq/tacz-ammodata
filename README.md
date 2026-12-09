@@ -7,9 +7,9 @@
 ![Forge](https://img.shields.io/badge/Forge-47.4.18%2B-orange)
 ![TaCZ](https://img.shields.io/badge/TaCZ-1.1.8%2B-blue)
 ![License](https://img.shields.io/badge/License-CC%20BY--NC%204.0-lightgrey)
-![Version](https://img.shields.io/badge/Version-1.1.0--beta-yellow)
+![Version](https://img.shields.io/badge/Version-1.1.2--beta-yellow)
 
-**[⬇️ 点这里下载最新版](https://github.com/dedeqwq/tacz-ammodata/releases/latest)** ｜ [更新记录](https://github.com/dedeqwq/tacz-ammodata/blob/main/CHANGELOG.md)
+**[⬇️ 点这里下载最新版](https://github.com/dedeqwq/tacz-ammodata/releases/latest)** ｜ [更新记录](https://github.com/dedeqwq/tacz-ammodata/blob/main/CHANGELOG.md) ｜ [已适配枪包](PACKS.md)
 
 ---
 
@@ -126,7 +126,7 @@ TaCZ 的枪很好用，但**弹药管理**这一块基本是空白的：
 | 基准 | 铁 / 铜 / 火药 = 1 |
 | 便宜 | 青金石 0.5 / 煤 0.2 / 染料 0.2 / 铁粒 0.111 / 红石 0.1 |
 
-如果你有更好的平衡想法，欢迎投稿给 dede：<guoqing0509@outlook.com>
+如果你有更好的平衡想法，欢迎投稿：<guoqing0509@outlook.com>（详见下方[投稿与反馈](#-投稿与反馈)）
 
 **分档台阶**：
 
@@ -164,7 +164,7 @@ TaCZ 的枪很好用，但**弹药管理**这一块基本是空白的：
 
 | 渠道 | 状态 | 链接 |
 | --- | --- | --- |
-| GitHub Releases | ✅ v1.1.0-beta | <https://github.com/dedeqwq/tacz-ammodata/releases> |
+| GitHub Releases | ✅ v1.1.2-beta | <https://github.com/dedeqwq/tacz-ammodata/releases> |
 | Modrinth | ⏳ 审核中 | 过审后补链接 |
 
 ---
@@ -206,12 +206,77 @@ TaCZ 的枪很好用，但**弹药管理**这一块基本是空白的：
 
 ---
 
+## 兼容的枪械包
+
+**已实测 15 个枪包、696 把枪、142 种口径，覆盖率 100%，缺口 0。**
+
+包含 TAC Zero 本体、CCRP、Warzone、Suffuse、Cyber Armorer、ClassicR、Applied Armorer、Create Armorer、EOSlab 曙光女神；另有 5 个备份包（CUST / EMX-Arms / TRIS-dyna / FMIC / MS-Mobius）权重已登记，装上即用。
+
+### 📋 [**点此查看已适配枪包的完整清单 →**](PACKS.md)
+
+里面有每个包的枪数、口径数、命名空间、备份包位置，以及「表里有、没枪用」的三种正常情况。
+
+> 本模组**不依赖任何具体枪包**。新包用了新口径，往 `config/tacz_ammodata/` 补条 JSON 即可，不用改代码，日志会提示缺哪条。
+> 加包流程和换包脚本用法见 [PACKS.md](PACKS.md)。
+
+---
+
+## 🤝 投稿与反馈
+
+有想法、发现问题、想让自己用的枪包进权重表——都欢迎。
+
+### 联系方式
+
+| 渠道 | 地址 | 适合什么 |
+|---|---|---|
+| **邮箱** | **guoqing0509@outlook.com** | 长内容：权重建议、完整配方、平衡方案、整合包适配需求 |
+| **GitHub Issue** | [提交 Issue](https://github.com/dedeqwq/tacz-ammodata/issues) | 报 bug、提功能、贴崩溃日志（带版本号最好） |
+
+邮件标题建议带上 `[TACZ弹药]`，比如 `[TACZ弹药] Warzone 权重建议`、`[TACZ弹药] 崩服日志`，好找。
+
+### 想要什么样的投稿
+
+| 类型 | 需要你提供 |
+|---|---|
+| **新枪包适配** | 枪包名 + 下载地址（或直接发 zip）+ 用的 TaCZ 版本 |
+| **权重调整建议** | 哪个口径 / 哪把枪 + 现在多少点 + 你觉得该多少 + **理由**（造价算出来多少、同类枪对比） |
+| **配方平衡** | 完整的材料清单和产出数量，我们帮你算造价 |
+| **整合包需求** | 整合包名 + 想让弹药系统怎么配合（任务奖励、禁合成、特殊初始值……） |
+| **崩服 / 异常** | `logs/latest.log` 全文或相关片段 + 模组列表 + 复现步骤 |
+| **文案 / 角色** | 想给某件物品加一句吐槽、加个角色，直接写出来，合适就放进模组里 |
+
+### 什么样的建议最容易被采纳
+
+**权重的事最重要的一条：按合成造价算，不看伤害。**
+
+```
+每发造价 = Σ(材料数量 × 材料单价) ÷ 一次产出
+```
+
+材料单价基准：铁锭 = 1。钻石 10、下界合金 30、下界之星 200、火药 1、煤炭 0.2……
+
+所以与其说「这把枪很强应该贵一点」，不如说「这把枪一发要用 2 个钻石，算出来造价 6.7，现在只给了 5 点，太便宜了」—— 这种一眼就能核对。
+
+### 想自己动手改
+
+不用等作者更新，配置全开放：
+
+- **权重表** `config/tacz_ammodata/ammo_weights.json` → 改完 `/ammodata weights reload` 热重载
+- **单枪定价** `gun_overrides.json`（优先级高于口径表）
+- **容量 / 爆炸 / HUD** 等全部在 `config/tacz_ammodata-common.toml`，装了 Cloth Config 直接图形界面点
+
+改完觉得好用，欢迎把 JSON 发过来，合适就合进默认表、署你的名。
+
+---
+
 ## 已知问题
 
-- **枪械模组的爆炸效果不触发弹药箱殉爆**：TNT 和苦力怕正常，模组枪械的爆炸通常不波及方块，要做得单独适配每个枪械模组，短期内不打算做
+- **被爆炸波及不殉爆是默认设置，不是 bug**：`tuning.station.detonateOnChain` 默认 `false`，苦力怕、TNT、火箭弹把弹药箱/弹药台炸了，它就只是碎掉，不带着你的家一起走。想开回来填 `true`
+- **火和岩浆仍然会引爆**：`tuning.station.detonateOnHeat` 默认 `true`，散装弹药易燃易爆的设定保留着。两条都填 `false` 就彻底不炸
+- **爆炸有一下卡顿**：威力 64 时原版 4096 条射线要算约 150 万步，这是原版算法开销。嫌卡就把 `tuning.explosionPowerCap` 调小
 - **多人服务器未充分实测**：双人同时操作同一箱子理论上存在竞态
 - **旧版 TaCZ 未测试**：仅保证 1.1.8+ 可用
-- **部分第三方枪械包的配方数据缺失**：相关口径做不出子弹，等游戏内确认
+- **Cyber Armorer 的步枪/狙击/霰弹智能弹暂无枪使用**：包里只有定义和配方，等作者后续版本
 - **弹药 HUD 的弹药袋图标不可重载**：TaCZ HUD 层不支持手动触发资源重载
 
 > 创造模式拆箱丢内容、弹药台沿用紫色调试贴图，均为预期设计，不是 bug。

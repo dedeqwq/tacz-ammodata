@@ -55,6 +55,12 @@ public final class StationHazardHandler {
         if (level.isClientSide() || be == null) {
             return;
         }
+        // 2026-12-10 主人定：苦力怕/火箭弹炸到台子**不跟着殉爆**（默认关），
+        //   别一个苦力怕进来把家和弹药箱一块带走，给想作弊的玩家留条活路。
+        //   要恢复成「被炸就殉爆」把 tuning.station.detonateOnChain 填 true。
+        if (!Config.stationDetonateChain) {
+            return;
+        }
         var server = level.getServer();
         if (server == null) {
             return;
@@ -69,7 +75,8 @@ public final class StationHazardHandler {
             if (!(level.getBlockEntity(target) instanceof AmmoStationBlockEntity)) {
                 return;
             }
-            TaczAmmoData.LOGGER.warn("[弹药台] {} 被爆炸波及，殉爆（威力 {}）", target, power);
+            // 2026-12-10 发布清理：降到 debug
+            TaczAmmoData.LOGGER.debug("[弹药台] {} 被爆炸波及，殉爆（威力 {}）", target, power);
             level.removeBlock(target, false);
             level.explode(null,
                     target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D,

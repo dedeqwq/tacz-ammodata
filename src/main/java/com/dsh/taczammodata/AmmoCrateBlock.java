@@ -341,8 +341,26 @@ public class AmmoCrateBlock extends Block implements EntityBlock {
      */
     private InteractionResult useFront(BlockState state, Level level, BlockPos pos, Player player,
                                        InteractionHand hand, BlockHitResult hit) {
-        ItemStack held = player.getMainHandItem();
-        if (!canOpenWith(held)) {
+        // ⚠️ 2026-12-09 修（主人报「副手有东西就没法 Shift 右键快速补弹」）：
+        //   原来这里是 player.getMainHandItem()，把 hand 参数整个丢掉了。
+        //   副手有物品时 Forge 会跳过 block.use()（根因见 CrateInteractHandler 的长注释），
+        //   我们靠 RightClickBlock 里 setUseBlock(ALLOW) 强行回到这里，
+        //   那就必须用**真正点下去的那只手**，否则副手交互时手上物品永远取错。
+        ItemStack held = player.getItemInHand(hand);
+        // ⚠️⚠️ 2026-12-08 修 bug（主人报「shift 右键不能快速补单」）：
+        //
+        //   原来这两行是：
+        //       if (!canOpenWith(held)) return InteractionResult.PASS;
+        //   而潜行补弹那段在**它下面**。canOpenWith 对「枪」和「方块」返回 false，
+        //   于是：
+        //       · 手持枪  → PASS → 潜行右键 = 什么都没发生
+        //       · 手持方块 → PASS → 同上
+        //   玩家最自然的动作恰恰是**拿着枪跑到箱子前补弹**，正好被这条挡死。
+        //
+        //   现在：潜行优先。潜行 = 明确的「我要快速补弹」意图，
+        //   不再受手持物品限制（潜行时对着箱子右键本来也不会触发枪的瞄准/方块的放置）。
+        boolean sneaking = player.isShiftKeyDown();
+        if (!sneaking && !canOpenWith(held)) {
             return InteractionResult.PASS;
         }
         if (level.isClientSide()) {
@@ -390,7 +408,7 @@ public class AmmoCrateBlock extends Block implements EntityBlock {
         crate.cooking().absorbStored();
 
         // ===== 潜行 + 空手 → 把待分配点数全部发到玩家弹药表（不开界面）=====
-        if (player.isShiftKeyDown()) {
+        if (sneaking) {
             int poured = 0;
             for (AmmoCategory c : AmmoCategory.values()) {
                 if (!crate.data().tier().allows(c)) {
@@ -409,15 +427,48 @@ public class AmmoCrateBlock extends Block implements EntityBlock {
                 crate.cooking().setPending(pending - added);
                 poured += added;
             }
-            if (poured > 0) {
+
+            // 2026-12-08：7 类吃饱后，剩下的零头顺手补特殊池（跟界面「全部补满」一个规矩）。
+            //   ⚠️ 必须放在 7 类分配循环**之后**，否则会抢走本该给 7 类的点数。
+            int poolAdded = 0;
+            if (player instanceof ServerPlayer sp0 && Config.specialCrateFill) {
+                boolean full = true;
+                for (AmmoCategory c : AmmoCategory.values()) {
+                    if (!crate.data().tier().allows(c)) {
+                        continue;
+                    }
+                    if (AmmoDataStore.get(sp0, c) < AmmoDataStore.capacity(sp0, c)) {
+                        full = false;
+                        break;
+                    }
+                }
+                int lack = SpecialPool.lack(sp0);
+                int pending = crate.cooking().pending();
+                if (full && lack > 0 && pending > 0) {
+                    int ratio = Math.max(1, Config.specialCrateRatio);
+                    int give = Math.min(lack, pending / ratio);
+                    if (give > 0) {
+                        SpecialPool.add(sp0, give);
+                        crate.cooking().setPending(pending - give * ratio);
+                        poolAdded = give;
+                    }
+                }
+            }
+
+            if (poured > 0 || poolAdded > 0) {
                 crate.setChanged();
             }
             if (player instanceof ServerPlayer sp) {
-                if (poured > 0) {
+                if (poured > 0 || poolAdded > 0) {
                     ReloadHandler.syncGunsToTable(sp);
                     AmmoNetwork.syncAll(sp);
-                    sp.displayClientMessage(Component.literal(
-                                    "§a快速补充：" + poured + " 点已分配")
+                    String msg = "§a快速补充：" + poured + " 点已分配";
+                    if (poolAdded > 0 && poured == 0) {
+                        // 2026-12-08 主人定：不主动提特殊池。7 类早就满了、只补了池子时，
+                        //   仍要让玩家看到「有反应」，所以给一句中性的补满提示。
+                        msg = "§a快速补充：弹药已补满";
+                    }
+                    sp.displayClientMessage(Component.literal(msg)
                             .withStyle(net.minecraft.ChatFormatting.GREEN), true);
                 } else {
                     sp.displayClientMessage(Component.literal(

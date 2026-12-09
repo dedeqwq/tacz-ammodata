@@ -39,8 +39,15 @@ public class AmmoMaterialItem extends Item {
     @Override
     public InteractionResult onItemUseFirst(ItemStack stack, UseOnContext context) {
         Level level = context.getLevel();
+        // ⚠️ 2026-12-09 修（副手/客户端抢先）：
+        //   原来客户端无条件 return SUCCESS。Forge 的 useItemOn 里 onItemUseFirst 跑在
+        //   block.use() **之前**，返回非 PASS 就会把整条链吃掉 —— 于是手持弹料右键
+        //   弹药箱时，客户端认为「这次交互我处理了」，服务端的方块交互分支再也走不到。
+        //   现在只有「确实是弹药台」才在客户端抢先；其余目标一律 PASS，交还给方块。
         if (level.isClientSide()) {
-            return InteractionResult.SUCCESS;
+            return level.getBlockEntity(context.getClickedPos()) instanceof AmmoStationBlockEntity
+                    ? InteractionResult.SUCCESS
+                    : InteractionResult.PASS;
         }
         Player player = context.getPlayer();
         if (player == null) {

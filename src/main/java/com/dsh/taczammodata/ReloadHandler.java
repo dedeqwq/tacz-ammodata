@@ -233,8 +233,9 @@ public final class ReloadHandler {
             return;
         }
         // 能量枪（fuel）不吃弹药表，充能换弹在 tick 里记账
-        // 2026-11-19：改成带环境判定 —— 无电能环境时 fuel 枪退回弹药点
-        if (isEnergyGunFor(gun, player)) {
+        // 2026-12-08 改：无电环境改走降级池，开火一律不扣弹药表（有电走电量、无电走降级池，
+        //   都在换弹时结算，开火本身不扣点）
+        if (isEnergyGun(gun)) {
             return;
         }
         AmmoCategory cat = AmmoCategory.ofGun(gun);
@@ -308,6 +309,16 @@ public final class ReloadHandler {
         if (!offhand.isEmpty()) {
             tickOneGun(player, offhand, OFFHAND_SLOT);
         }
+
+        // ⚠️ 2026-12-08 补：全类型创造盒（放背包就生效）要顺手把特殊池也拉满。
+        //   否则创造模式玩家拿了能量枪，特殊池还是 0，怎么换弹都失败。
+        //   只在池没满时动，每 20 tick 查一次就够，不占性能。
+        if (player.tickCount % 20 == 0 && CreativeAmmoData.hasAllTypeBoxInInventory(player)) {
+            int cur = SpecialPool.get(player);
+            if (cur < SpecialPool.capacity()) {
+                SpecialPool.set(player, SpecialPool.capacity());
+            }
+        }
     }
 
     private static final int OFFHAND_SLOT = 40;
@@ -319,17 +330,29 @@ public final class ReloadHandler {
             forgetSlot(id, slot);
             return;
         }
-        AmmoCategory cat = AmmoCategory.ofGun(gun);
-        if (cat == null) {
-            forgetSlot(id, slot);
+
+        // ===== 特殊池：能量枪 + 登记过的特殊枪 =====
+        // 2026-12-08：从「能量枪无电降级池」升级成通用特殊池（SpecialPool）。
+        //   有电的能量枪照旧走电量；没电的、以及 special_pool.json 里登记过的枪，
+        //   一律走这条隐藏弹药条。
+        //
+        // ⚠️⚠️ 2026-12-08 修致命 bug：这段**必须放在 AmmoCategory.ofGun 之前**。
+        //   原来是先算 cat、cat == null 就 return，结果：
+        //     · 能量枪的口径（电池/纳米/核心）大多**不归任何一类** → cat == null → 直接 return
+        //     · 特殊池代码永远走不到，玩家看到的就是「完全没生效」
+        //   现在先判特殊池，再判 7 类。
+        if (isEnergyGunFor(gun, player)) {
+            tickEnergyGun(player, gun, slot, gunApi);
+            return;
+        }
+        if (SpecialPool.handles(gun)) {
+            tickSpecialPoolGun(player, gun, slot, gunApi);
             return;
         }
 
-        // ===== 能量枪走自己的路（电量，不是弹药表）=====
-        // 2026-11-19：带环境判定 —— 无电能环境（或开了强制弹药模式）时，
-        //   fuel 枪走下面那条普通弹药表的逻辑，按 ammo_weights 扣点。
-        if (isEnergyGunFor(gun, player)) {
-            tickEnergyGun(player, gun, slot, gunApi);
+        AmmoCategory cat = AmmoCategory.ofGun(gun);
+        if (cat == null) {
+            forgetSlot(id, slot);
             return;
         }
 
@@ -559,14 +582,26 @@ public final class ReloadHandler {
 
         boolean fuel = isFuelFeed(gun);
         int magSize = Math.max(1, magazineSizeFor(gun));
-        int costPerMag = EnergyStore.fuelCost(ammoId);
+        int costPerMag = EnergyStore.fuelCostFor(gunApi, gun, ammoId);
+        // 2026-12-09 修：枪包里 reload.infinite=true 的枪（例：nmw3:stormender），
+        // TaCZ 原生换弹**不消耗任何东西**。这条路径以前完全不看这个 flag，
+        // 结果「无限换弹的充能炮」走能量侧反而被扣满一匣的钱 —— 比不免还惨。
+        // 现在跟 7 类路径（:461 freeReload）对齐：infinite 就是不收钱。
+        boolean freeReload = isInfiniteReload(gun);
+        if (freeReload) {
+            costPerMag = 0;
+        }
         // 「换一次弹要多少电」在 fuel 和 magazine 两种类型下含义完全不同：
         //   fuel     ：换一次 = 充整匣，扣 costPerMag（一次）
         //   magazine ：按发扣，每发 costPerMag/magSize（凑够一匣正好等于一次的钱）
-        int rfPerRound = fuel ? costPerMag : Math.max(1, Math.round((float) costPerMag / magSize));
+        // freeReload 时两个都是 0 —— 注意不能让它被下面的 Math.max(1, …) 抬成 1，
+        // 否则「无限」枪会变成按发扣电，比不免还坑。
+        int rfPerRound = freeReload ? 0
+                : (fuel ? costPerMag : Math.max(1, Math.round((float) costPerMag / magSize)));
         int energy = EnergyStore.get(player);
-        int affordable = energy / Math.max(1, rfPerRound);
-        boolean enough = affordable > 0;
+        // 免费的枪不需要看余额（没电也能换），否则没电玩家会被下面的
+        // energyFallbackToAmmo 抢走、回到 TaCZ 原生流程
+        boolean enough = freeReload || energy / Math.max(1, rfPerRound) > 0;
 
         // 没电 + 允许退回 + 背包里真有弹药 → 交还 TaCZ 原生
         // （否则会出现「没电也能免费换弹」，实测 bug）
@@ -622,7 +657,10 @@ public final class ReloadHandler {
         int hudMax;
         if (Config.energyTaczHud) {
             long batteries;
-            if (costPerMag <= 0) {
+            if (freeReload) {
+                // 枪包自己声明无限换弹 → HUD 就是满的，跟有没有电无关
+                batteries = 9999L;
+            } else if (costPerMag <= 0) {
                 // 不耗电的枪（理论上不该有），给个 9999 避免除零
                 batteries = 9999L;
             } else {
@@ -635,7 +673,7 @@ public final class ReloadHandler {
             hudAmount = (int) Math.max(0, Math.min(batteries, 9999L));
             hudMax = Math.max(hudAmount, 1);
         } else {
-            hudAmount = energy > 0 ? 1 : 0;
+            hudAmount = freeReload || energy > 0 ? 1 : 0;
             hudMax = 1;
         }
         if (!gunApi.useDummyAmmo(gun) || gunApi.getDummyAmmoAmount(gun) != hudAmount) {
@@ -649,11 +687,14 @@ public final class ReloadHandler {
             if (last != null && mag > last) {
                 int loaded = mag - last;
                 // fuel 型：一个电池 = 一整匣，只收一次钱；magazine 型才按发算
-                int rf = fuel ? costPerMag : loaded * Math.max(1, rfPerRound);
+                // freeReload（枪包声明无限）恒为 0，不要再经 Math.max(1, …) 抬价
+                int rf = freeReload ? 0
+                        : (fuel ? costPerMag : loaded * Math.max(1, rfPerRound));
                 // 2026-11-16 修（B5）：以前 consume 失败只是不提示，弹却已经换上了 ——
                 // 电量不够也能白换一匣。现在：没付成功就把这次多出来的弹回滚。
                 if (EnergyStore.consume(player, rf) || player.isCreative()) {
-                    if (player instanceof ServerPlayer sp && Config.showReloadMessage) {
+                    // rf == 0（枪包声明无限换弹）不刷「-0 RF」这种没意义的提示
+                    if (rf > 0 && player instanceof ServerPlayer sp && Config.showReloadMessage) {
                         sp.displayClientMessage(Component.literal(String.format(
                                         "§b充能换弹 §f-%d RF §7（%d / %d）",
                                         rf, EnergyStore.get(sp), EnergyStore.capacity(sp))), true);
@@ -667,6 +708,110 @@ public final class ReloadHandler {
                     gunApi.setCurrentAmmoCount(gun, last);
                     if (player instanceof ServerPlayer sp) {
                         sp.displayClientMessage(Component.literal("§c电量不足，换弹失败")
+                                .withStyle(net.minecraft.ChatFormatting.RED), true);
+                    }
+                }
+            }
+        }
+
+        putLastGun(id, slot, gunId);
+        putLastMag(id, slot, mag);
+    }
+
+    // ==================== 特殊池（2026-12-08，从「无电降级池」升级）====================
+    //
+    // 特殊池是一条**隐藏弹药条**：不在 AmmoCategory 那 7 类里，弹药箱界面看不到，
+    // 但真实存在、真实扣点。谁吃这条池由 SpecialPool.handles() 决定：
+    //   · special_pool.json 里登记过口径的枪（以后想加新特殊枪，改 json 就行）
+    //   · 能量枪（fuel 换弹 / 电池口径）
+    //
+    // 扣法：**每次换弹扣固定点数**，不按发数扣。800 发大弹匣和单发枪一样对待。
+
+    private static void tickSpecialPoolGun(Player player, ItemStack gun, int slot, IGun gunApi) {
+        UUID id = player.getUUID();
+        int mag = gunApi.getCurrentAmmoCount(gun);
+        ResourceLocation gunId = gunApi.getGunId(gun);
+        ResourceLocation lastGun = lastGunOf(id, slot);
+        boolean switched = lastGun == null || !lastGun.equals(gunId);
+
+        int cost = SpecialPool.costOfGun(gun);
+        // getOrInit：没初始化过就给满池（默认 100），否则新玩家永远是 0
+        int pool = SpecialPool.getOrInit(player);
+        int cap = SpecialPool.capacity();
+        int affordable = pool / Math.max(1, cost);
+        // ⚠️ 2026-12-08 补：创造盒（全类型 / 单枪）对特殊枪也要生效。
+        //   以前这条路完全没接，创造模式玩家拿能量枪照样被扣特殊池。
+        boolean inf = SpecialPool.isInfinite(player, gun);
+        boolean enough = inf || affordable > 0;
+
+        // inventory 类型的枪（s10dmd / tb23）交还 TaCZ，跟 tickEnergyGun 一个规矩
+        if (gunApi.useInventoryAmmo(gun)) {
+            if (gunApi.useDummyAmmo(gun)) {
+                gun.getOrCreateTag().remove(KEY_DUMMY);
+            }
+            forgetSlot(id, slot);
+            putLastGun(id, slot, gunId);
+            putLastMag(id, slot, mag);
+            return;
+        }
+
+        // 池空了 + 弹匣没满 → 每 40 tick 提醒一次，别让玩家干按
+        // 2026-12-08 主人定：文案里不提「特殊池」。这套池子对玩家来说就是弹药，
+        //   平时也不该主动暴露存在感，只说缺弹药就够了。
+        if (!enough && mag < Math.max(1, magazineSizeFor(gun)) && player.tickCount % 40 == 0
+                && player instanceof ServerPlayer sp) {
+            sp.displayClientMessage(Component.literal(String.format(
+                    "§c弹药不足：需要 %d 点（当前 %d / %d）",
+                    cost, pool, cap)), true);
+        }
+
+        // HUD：显示「还能换几次」，上限显示满池能换几次
+        int hudAmount;
+        int hudMax;
+        if (inf) {
+            // 创造盒解锁 → 照 7 类弹药表无限时的写法，HUD 拉满
+            // 2026-12-09：不再写死 9999，统一走 tuning.infiniteHudAmount
+            int hudCap = Math.max(1, Config.infiniteHudAmount);
+            hudAmount = hudCap;
+            hudMax = hudCap;
+        } else if (Config.specialHud) {
+            hudAmount = affordable;
+            hudMax = SpecialPool.maxReloads(cost);
+        } else {
+            hudAmount = pool > 0 ? 1 : 0;
+            hudMax = 1;
+        }
+        if (!gunApi.useDummyAmmo(gun) || gunApi.getDummyAmmoAmount(gun) != hudAmount) {
+            gunApi.setDummyAmmoAmount(gun, hudAmount);
+        }
+        if (!gunApi.hasMaxDummyAmmo(gun) || gunApi.getMaxDummyAmmoAmount(gun) != hudMax) {
+            gunApi.setMaxDummyAmmoAmount(gun, hudMax);
+        }
+
+        // 换弹结算：每次换弹扣固定点数
+        if (!switched) {
+            Integer last = lastMagOf(id, slot);
+            if (last != null && mag > last) {
+                int loaded = mag - last;
+                // 没扣成功就把这次多出来的弹回滚（跟 B5 一个规矩）
+                // 创造盒解锁 / 创造模式 → 不扣点（2026-12-08 补创造盒这条路）
+                boolean ok = inf || player.isCreative() || SpecialPool.consume(player, cost);
+                if (ok) {
+                    if (!inf && !player.isCreative() && player instanceof ServerPlayer sp
+                            && Config.showReloadMessage) {
+                        sp.displayClientMessage(Component.literal(String.format(
+                                "§b换弹 §f-%d 点 §7（%d / %d）",
+                                cost, SpecialPool.get(sp), cap)), true);
+                    }
+                    if (Config.logReload) {
+                        TaczAmmoData.LOGGER.info("[弹药数据] {} 特殊枪换弹 {} 发，消耗 {} 点，剩余 {}/{} 点{}",
+                                player.getName().getString(), loaded, inf || player.isCreative() ? 0 : cost,
+                                SpecialPool.get(player), cap, inf ? "（创造盒无限）" : "");
+                    }
+                } else {
+                    gunApi.setCurrentAmmoCount(gun, last);
+                    if (player instanceof ServerPlayer sp) {
+                        sp.displayClientMessage(Component.literal("§c弹药不足，换弹失败")
                                 .withStyle(net.minecraft.ChatFormatting.RED), true);
                     }
                 }

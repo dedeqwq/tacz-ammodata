@@ -80,6 +80,15 @@ public class CreativeAmmoBoxGunItem extends Item {
             AmmoDataStore.set(sp, cat, AmmoDataStore.capacity(sp, cat));
             AmmoNetwork.syncAll(sp);
         }
+        // ⚠️ 2026-12-08 补：特殊枪（能量枪 / 登记过的特殊口径）不吃 7 类表，
+        //   上面那段对它无效（cat 可能为 null）。这把枪要是吃特殊池，就直接把池拉满。
+        if (SpecialPool.handles(gun)) {
+            SpecialPool.set(sp, SpecialPool.capacity());
+            if (Config.logReload) {
+                TaczAmmoData.LOGGER.info("[弹药数据] {} 用单枪创造盒解锁特殊枪 {}，特殊池已拉满",
+                        sp.getName().getString(), gunId);
+            }
+        }
 
         return InteractionResultHolder.success(box);
     }

@@ -1,0 +1,12 @@
+{
+  "_说明": "能量弹药「按枪」耗电表（RF）。这里的值优先于 energy_costs.json 的口径价。给两把枪共用同一电池、却要分开定价的情况用。",
+  "_怎么用": "键是枪 id（namespace:path，就是 index/guns 里的那个名字，不是 _data），值是这把枪换一次弹要多少 RF。改完 /ammodata weights reload 即可。",
+  "_fuel和magazine的区别": "reload.type=fuel：一次换弹 = 扣一次钱，就是这里的值。reload.type=magazine：按发扣，每发 = 这个值 ÷ 弹匣容量，补满一匣正好等于一次的钱。",
+  "_为什么需要这张表": "applied_armorer:fluix_battery 被两把枪共用（EMG-原型 外骨骼机枪 / HMG-22），主人要分别定 40 万 / 20 万，一个口径一个价做不到。",
+  "_参考": "基础电量挂带 100 万 RF，可升到 1600 万。能量侧比特殊池贵（池子满 100 点不可升级），所以别直接拿池子点数乘一万来对标。",
+  "applied_armorer:moritz_mg_emg_prototype": 400000,
+  "applied_armorer:moritz_mg_hmg22": 200000,
+  "jak:jak_deathmarch": 300000,
+  "nmw3:stormender": 400000,
+  "ccrp:mp9_thunder": 50000
+}

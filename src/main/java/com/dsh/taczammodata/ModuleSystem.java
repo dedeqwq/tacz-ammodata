@@ -40,8 +40,16 @@ public final class ModuleSystem {
 
     /** 玩家持久数据里的 key */
     private static final String MODULES_KEY = "Modules";
-    /** 槽位数量（可配置，这里是默认） */
-    public static final int SLOT_COUNT = 6;
+
+    /**
+     * 每把枪能装几个模块。
+     *
+     * <p>2026-12-09 主人定：不许硬编码。原来是 {@code public static final int SLOT_COUNT = 6}，
+     * 现在走 Config 的 {@code tuning.moduleSlots}，整合包作者想装 12 个就改配置。
+     */
+    public static int slotCount() {
+        return Math.max(1, Config.moduleSlots);
+    }
 
     private ModuleSystem() {
     }
@@ -142,7 +150,7 @@ public final class ModuleSystem {
     /** 全部已装配的模板 */
     public static List<Template> installed(Player player) {
         List<Template> out = new ArrayList<>();
-        for (int i = 0; i < SLOT_COUNT; i++) {
+        for (int i = 0; i < slotCount(); i++) {
             Template t = getSlot(player, i);
             if (t != null) {
                 out.add(t);
@@ -244,7 +252,7 @@ public final class ModuleSystem {
     /** 调试用：dump 玩家装了什么 */
     public static Map<String, String> dump(Player player) {
         Map<String, String> out = new LinkedHashMap<>();
-        for (int i = 0; i < SLOT_COUNT; i++) {
+        for (int i = 0; i < slotCount(); i++) {
             Template t = getSlot(player, i);
             out.put("slot" + i, t == null ? "(空)"
                     : t.id() + " [" + (t.category() == null ? "全部" : t.category().key())

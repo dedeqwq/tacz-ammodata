@@ -103,7 +103,7 @@ public final class ConfigScreen {
         ConfigCategory misc = builder.getOrCreateCategory(Component.literal("行为"));
 
         misc.addEntry(eb.startBooleanToggle(Component.literal("打印换弹日志（调试）"), Config.logReload)
-                .setDefaultValue(true)
+                .setDefaultValue(false)
                 .setSaveConsumer(v -> Config.logReload = v)
                 .build());
 

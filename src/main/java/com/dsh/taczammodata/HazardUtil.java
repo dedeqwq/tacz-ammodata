@@ -23,10 +23,18 @@ import net.minecraft.world.level.block.entity.BlockEntity;
  */
 public final class HazardUtil {
 
-    /** 警告间隔（tick）：30 秒内同一条警告不重复 */
-    public static final int WARN_INTERVAL_TICKS = 600;
+    // ===== 2026-12-09：全部改成读 Config，不再硬编码 =====
+    //
+    // 主人定死：这个模组的任何东西整合包作者都得能改。
+    // 下面这些原来是 static final 常量（警告间隔 600、扫描半径 5/16、
+    // 扫描间隔 40/200、广播范围 24），现在统一走 Config.tuning.hazard.*。
 
     private HazardUtil() {
+    }
+
+    /** 警告静默间隔（tick） */
+    private static int warnIntervalTicks() {
+        return Math.max(0, Config.hazardWarnInterval);
     }
 
     /**
@@ -67,10 +75,19 @@ public final class HazardUtil {
      * @return 真的炸了返回 true
      */
     public static boolean selfDetonateIfHeated(Level level, BlockPos pos, float power) {
-        if (!hasHeat(level, pos, 1)) {
+        if (!Config.hazardEnabled) {
             return false;
         }
-        TaczAmmoData.LOGGER.warn("[弹药] {} 被火焰/岩浆引燃，爆炸（威力 {}）", pos, power);
+        // 2026-12-10：热源自爆单独一个开关（默认开）
+        if (!Config.stationDetonateHeat) {
+            return false;
+        }
+        int radius = Math.max(0, Config.hazardDetonateRadius);
+        if (radius <= 0 || !hasHeat(level, pos, radius)) {
+            return false;
+        }
+        // 2026-12-10 发布清理：降到 debug，不刷 latest.log
+        TaczAmmoData.LOGGER.debug("[弹药] {} 被火焰/岩浆引燃，爆炸（威力 {}）", pos, power);
         level.removeBlock(pos, false);
         level.explode(null,
                 pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D,
@@ -86,21 +103,33 @@ public final class HazardUtil {
      *   · 远处半径 16 每 200 tick（10 秒）查一次 —— 只为了那条警告
      */
     public static void warnNearbyHeat(Level level, BlockPos pos, long ticks, long[] warnUntil) {
+        if (!Config.hazardEnabled) {
+            return;
+        }
         if (ticks < warnUntil[0]) {
             return;
         }
-        boolean nearHeat = ticks % 40 == 0 && hasHeat(level, pos, 5);
-        boolean farHeat = ticks % 200 == 0 && hasHeat(level, pos, 16);
+        int nearR = Math.max(0, Config.hazardNearRadius);
+        int farR = Math.max(nearR, Config.hazardFarRadius);
+        int nearEvery = Math.max(1, Config.hazardNearInterval);
+        int farEvery = Math.max(1, Config.hazardFarInterval);
+        // 半径 0 = 关掉那一档扫描
+        boolean nearHeat = nearR > 0 && ticks % nearEvery == 0 && hasHeat(level, pos, nearR);
+        boolean farHeat = farR > 0 && ticks % farEvery == 0 && hasHeat(level, pos, farR);
         if (!nearHeat && !farHeat) {
             return;
         }
-        warnUntil[0] = ticks + WARN_INTERVAL_TICKS;
+        warnUntil[0] = ticks + warnIntervalTicks();
+        double notify = Math.max(1.0D, Config.hazardNotifyRange);
         var players = level.getEntitiesOfClass(
                 net.minecraft.server.level.ServerPlayer.class,
-                new net.minecraft.world.phys.AABB(pos).inflate(24.0D));
+                new net.minecraft.world.phys.AABB(pos).inflate(notify));
+        // 2026-12-10：警告文案跟着热源自爆开关走（殉爆默认关，但那不归这条警告管）
+        String msg = Config.stationDetonateHeat
+                ? "§c附近有火焰或岩浆！再靠近就会炸，快清掉热源"
+                : "§e附近有火焰或岩浆（爆破配置已关闭，不会炸）";
         for (var sp : players) {
-            sp.displayClientMessage(net.minecraft.network.chat.Component.literal(
-                    "§c附近有火焰或岩浆！再靠近就会炸，快清掉热源"), true);
+            sp.displayClientMessage(net.minecraft.network.chat.Component.literal(msg), true);
         }
     }
 
@@ -122,6 +151,10 @@ public final class HazardUtil {
         if (level.isClientSide()) {
             return;
         }
+        // 2026-12-10 主人定：被爆炸波及不殉爆（和弹药台同一条规矩，共用一个开关）
+        if (!Config.stationDetonateChain) {
+            return;
+        }
         var server = level.getServer();
         if (server == null) {
             return;
@@ -132,7 +165,8 @@ public final class HazardUtil {
             if (level.getBlockEntity(target) == null) {
                 return;
             }
-            TaczAmmoData.LOGGER.warn("[弹药] {} 被爆炸波及，殉爆（威力 {}）", target, power);
+            // 2026-12-10 发布清理：降到 debug，不刷 latest.log
+            TaczAmmoData.LOGGER.debug("[弹药] {} 被爆炸波及，殉爆（威力 {}）", target, power);
             level.removeBlock(target, false);
             level.explode(null,
                     target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D,

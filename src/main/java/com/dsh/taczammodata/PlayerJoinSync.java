@@ -69,6 +69,15 @@ public final class PlayerJoinSync {
             // 避免旧记录被下次死亡复活误用。数据在 PersistentData 里，不受影响。
             ReloadHandler.forgetPlayerState(player.getUUID());
             ModuleSystem.forgetCapacityCache(player.getUUID());
+
+            // 2026-12-08：特殊池（隐藏弹药条）首次登录给满。
+            // ⚠️ 以前完全没初始化，新玩家 pool = 0，
+            //   表现就是「能量枪一发都换不了」，看起来像功能没生效。
+            int pool = SpecialPool.getOrInit(player);
+            if (Config.logReload) {
+                TaczAmmoData.LOGGER.info("[弹药数据] {} 特殊池初始化：{}/{} 点",
+                        player.getName().getString(), pool, SpecialPool.capacity());
+            }
         }
     }
 
@@ -127,6 +136,8 @@ public final class PlayerJoinSync {
                 EnergyStore.stripTier(energy);
             } else if (!keepStored) {
                 EnergyStore.stripEnergy(energy);
+                // 2026-12-08：特殊池也是存量，跟电量一个规矩
+                SpecialPool.strip(energy);
             }
             if (!Config.keepNanoOnDeath) {
                 EnergyStore.stripNano(energy);

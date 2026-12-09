@@ -161,6 +161,31 @@ public final class CreativeAmmoData {
         return isCategoryInfinite(player, cat);
     }
 
+    // ==================== 特殊池（2026-12-08 新增）====================
+    //
+    // 特殊枪不吃 7 类弹药表，所以 isInfinite(cat, gunId) 对它们没意义
+    // （cat 可能为 null，或者判定的是「它本来就不该用的那类表」）。
+    //
+    // 创造盒对特殊枪的语义：
+    //   · 全类型盒  → 所有特殊枪无限
+    //   · 单枪盒    → 这一把特殊枪无限
+    //   · 单类型盒  → 对特殊枪无效（它解放的是 7 类里的一类，特殊枪不属任何一类）
+    //
+    // ⚠️ 2026-12-08 补：以前完全没接这条，创造盒玩家拿了能量枪照样被扣特殊池，
+    //   表现就是「装了创造盒还是没子弹」。
+
+    /**
+     * 这一把特殊枪的弹药是不是无限的（只按「全类型盒 / 单枪盒」判定）。
+     *
+     * @param gunId 枪的注册名
+     */
+    public static boolean isSpecialInfinite(Player player, ResourceLocation gunId) {
+        if (hasAllTypeBoxInInventory(player)) {
+            return true;
+        }
+        return isGunInfinite(player, gunId);
+    }
+
     // ==================== 死亡搬运 ====================
 
     /**
