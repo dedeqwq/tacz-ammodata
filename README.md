@@ -9,7 +9,7 @@
 ![License](https://img.shields.io/badge/License-CC%20BY--NC%204.0-lightgrey)
 ![Version](https://img.shields.io/badge/Version-1.1.0--beta-yellow)
 
-**[⬇️ 点这里下载最新版](https://github.com/dedeqwq/tacz-ammodata/releases/latest)** ｜ [更新记录](https://github.com/dedeqwq/tacz-ammodata/blob/main/CHANGELOG.md)
+**[⬇️ 点这里下载最新版](https://github.com/dedeqwq/tacz-ammodata/releases/latest)** ｜ [更新记录](https://github.com/dedeqwq/tacz-ammodata/blob/main/CHANGELOG.md) ｜ [已适配枪包](PACKS.md)
 
 ---
 
@@ -166,6 +166,16 @@ TaCZ 的枪很好用，但**弹药管理**这一块基本是空白的：
 | --- | --- | --- |
 | GitHub Releases | ✅ v1.1.0-beta | <https://github.com/dedeqwq/tacz-ammodata/releases> |
 | Modrinth | ⏳ 审核中 | 过审后补链接 |
+
+---
+
+## 已适配枪械包
+
+**已适配 15 个枪包 / 696 把枪 / 142 种口径，覆盖率 100%，缺口 0。**
+
+完整清单见 [PACKS.md](PACKS.md)，新包用了新口径往 `config/tacz_ammodata/` 补条 JSON 即可，不用改代码。
+
+**联系方式**：guoqing0509@outlook.com
 
 ---
 
