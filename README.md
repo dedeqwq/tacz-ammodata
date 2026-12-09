@@ -175,7 +175,7 @@ TaCZ 的枪很好用，但**弹药管理**这一块基本是空白的：
 
 完整清单见 [PACKS.md](PACKS.md)，新包用了新口径往 `config/tacz_ammodata/` 补条 JSON 即可，不用改代码。
 
-**联系方式**：guoqing0509@outlook.com
+**联系德德**：guoqing0509@outlook.com 欢迎投稿催更
 
 ---
 
