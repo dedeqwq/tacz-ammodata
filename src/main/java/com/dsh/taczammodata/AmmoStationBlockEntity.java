@@ -137,10 +137,14 @@ public class AmmoStationBlockEntity extends BlockEntity {
     @Override
     public void load(CompoundTag tag) {
         super.load(tag);
-        points = tag.contains(TAG_POINTS) ? tag.getInt(TAG_POINTS) : 0;   // 2026-11-16 修（C6）：缺省 0，不再回落成满容量
-        // 2026-12-10：老存档里生存放的台子存的是 false，读档时一并升级成创造台，
-        //   否则玩家得把它挖了重放才生效。新逻辑下这个标记恒 true。
-        creativePlaced = true;
+        // 2026-11-16 修（C6）：缺省 0，不再回落成满容量
+        int loaded = tag.contains(TAG_POINTS) ? tag.getInt(TAG_POINTS) : 0;
+        // 2026-12-26 修：配置把容量调小后，存档里的点数会超容量（威力和显示都按超容量算）。
+        //   读档时夹一次，和 AmmoCrateCooking 读档夹容量一个规矩。
+        points = Math.max(0, Math.min(loaded, capacity()));
+        // 2026-12-14 主人定：读档照存档里的标记来，不再无条件升级成创造台
+        //   （12-10 那版 jar 存过的台子标记已经是 true，照旧算创造台；想回到点数制得挖了重放）。
+        creativePlaced = tag.getBoolean(TAG_CREATIVE);
     }
 
 }

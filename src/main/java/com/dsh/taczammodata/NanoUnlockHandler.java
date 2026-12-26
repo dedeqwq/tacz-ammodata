@@ -43,18 +43,15 @@ public final class NanoUnlockHandler {
         }
 
         if (!player.isShiftKeyDown()) {
-            player.displayClientMessage(Component.literal(
-                    "§b潜行 + 右键§7：把纳米弹药塞进能量挂带（集齐 10 个解锁纳米通道）"), true);
+            player.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.nano.how_to"), true);
             return;
         }
         if (!EnergyStore.isUnlocked(player)) {
-            player.displayClientMessage(Component.literal(
-                    "§c先装一条背包电源，再往里面塞纳米样本"), true);
+            player.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.nano.need_harness"), true);
             return;
         }
         if (EnergyStore.isNanoUnlocked(player)) {
-            player.displayClientMessage(Component.literal(
-                    "§a纳米通道已经解锁了，不用再喂"), true);
+            player.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.nano.already"), true);
             return;
         }
 
@@ -71,12 +68,12 @@ public final class NanoUnlockHandler {
         event.setCanceled(true);
 
         if (unlocked) {
-            player.displayClientMessage(Component.literal(
-                    "§d带电离子仿制成功！纳米通道已解锁，纳米武器现在吃电量了")
+            player.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.nano.unlocked")
                     .withStyle(ChatFormatting.LIGHT_PURPLE), false);
         } else {
-            player.displayClientMessage(Component.literal(String.format(
-                    "§b纳米样本 %d / %d", EnergyStore.getNanoSamples(player), Config.nanoUnlockCount)), true);
+            // 2026-12-19 修：lang 里的 § 颜色码管不到占位符后面的字，整条的颜色在这儿给（搬进 lang 之前就是这样）
+            player.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.nano.samples", EnergyStore.getNanoSamples(player), Config.nanoUnlockCount)
+                    .withStyle(ChatFormatting.AQUA), true);
         }
     }
 
@@ -105,8 +102,7 @@ public final class NanoUnlockHandler {
                 continue;
             }
             if (EnergyStore.markNanoHinted(player)) {
-                player.displayClientMessage(Component.literal(
-                        "§d这弹药似乎能用带电离子仿制……拿着它潜行右键背包电源试试"), false);
+                player.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.nano.hint"), false);
             }
             return;
         }

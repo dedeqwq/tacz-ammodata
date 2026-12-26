@@ -57,6 +57,12 @@ public class AmmoCrateScreen extends AbstractContainerScreen<AmmoCrateMenu> {
     // 已装升级的小图标行
     private static final int ICON_Y = 144;
     private static final int ICON_STEP = 18;
+    // 2026-12-26：高级箱有 8 行（射手步枪是 12-19 加的第 8 类），分类列表底到 154，
+    //   图标行 144~160 会压住最后一行的名字和按钮。行数排不下时改画到右边的空列，2×2 摆。
+    //   右列从 166 起：分类行右边的 [满] 按钮到 164，留 2px 不压着。
+    private static final int ICON_COL_X = 166;
+    private static final int ICON_COL_Y = ROW_TOP;
+    private static final int ICON_COL_PER_ROW = 2;
 
     // 提示行
     private static final int NOTE_Y = 161;
@@ -93,7 +99,7 @@ public class AmmoCrateScreen extends AbstractContainerScreen<AmmoCrateMenu> {
 
         // 标题栏：标题 / 待分配 / 全部补满
         g.fill(left + 2, top + 2, left + imageWidth - 2, top + 18, C_TITLE);
-        String title = "§e" + menu.tier().displayName + "弹药箱";
+        String title = net.minecraft.network.chat.Component.translatable("gui.tacz_ammodata.crate.title_colored", menu.tier().displayNameComponent()).getString();
         g.drawString(font, title, left + 8, top + 6, C_TEXT, false);
         String pendingText = "§a" + menu.pending() + "§7/" + menu.totalCapacity();
         int px = left + 8 + font.width(title) + 6;
@@ -104,14 +110,14 @@ public class AmmoCrateScreen extends AbstractContainerScreen<AmmoCrateMenu> {
             g.drawString(font, "§6×" + mulText,
                     px + font.width(pendingText) + 6, top + 6, C_TEXT, false);
         }
-        drawButton(g, "全部补满", left + BTN_ALL_X, top + BTN_ALL_Y,
+        drawButton(g, net.minecraft.network.chat.Component.translatable("gui.tacz_ammodata.crate.fill_all").getString(), left + BTN_ALL_X, top + BTN_ALL_Y,
                 BTN_ALL_W, BTN_ALL_H, mouseX, mouseY);
 
         // 槽位说明
-        g.drawString(font, "§7左槽弹料制作 / 右槽子弹折算",
+        g.drawString(font, net.minecraft.network.chat.Component.translatable("gui.tacz_ammodata.crate.slots_hint").getString(),
                 left + 24, top + 46, C_DIM, false);
         if (menu.hasFuel() && menu.cookProgressPercent() > 0) {
-            String cook = "§e制作 " + menu.cookProgressPercent() + "%";
+            String cook = net.minecraft.network.chat.Component.translatable("gui.tacz_ammodata.crate.crafting", menu.cookProgressPercent()).getString();
             g.drawString(font, cook, left + 224 - 8 - font.width(cook), top + 46, C_DIM, false);
         }
 
@@ -137,10 +143,10 @@ public class AmmoCrateScreen extends AbstractContainerScreen<AmmoCrateMenu> {
             line = note;
             color = noteColor;
         } else if (!menu.hasFuel() && menu.pending() <= 0) {
-            line = "§7把复合弹料放进左槽，或把 TaCZ 子弹放进右槽";
+            line = net.minecraft.network.chat.Component.translatable("gui.tacz_ammodata.crate.hint_empty").getString();
             color = C_DIM;
         } else {
-            line = "§7点 [+" + Config.crateButtonStep + "] / [满] 把待分配点数发到你的弹药表";
+            line = net.minecraft.network.chat.Component.translatable("gui.tacz_ammodata.crate.hint_buttons", Config.crateButtonStep).getString();
             color = C_DIM;
         }
         g.drawString(font, line, left + 8, top + NOTE_Y, color, false);
@@ -152,20 +158,41 @@ public class AmmoCrateScreen extends AbstractContainerScreen<AmmoCrateMenu> {
 
     /** 已装升级的小图标（只画装了的，鼠标悬停看详情） */
     private void drawUpgradeIcons(GuiGraphics g, int mx, int my) {
-        int x = left + 8;
+        // 行数多到图标行放不下（会压到最后一行）就改竖着排在右边空列
+        boolean column = ROW_TOP + rowCount() * ROW_H > ICON_Y;
+        int x = left + (column ? ICON_COL_X : 8);
+        int y = top + (column ? ICON_COL_Y : ICON_Y);
+        int n = 0;
         for (CrateUpgradeType t : CrateUpgradeType.values()) {
             int lv = menu.upgradeLevel(t);
             if (lv <= 0) {
                 continue;
             }
             ItemStack icon = iconFor(t, lv);
-            g.renderItem(icon, x, top + ICON_Y);
-            if (mx >= x && mx < x + 16 && my >= top + ICON_Y && my < top + ICON_Y + 16) {
+            g.renderItem(icon, x, y);
+            if (mx >= x && mx < x + 16 && my >= y && my < y + 16) {
                 g.renderTooltip(font, Component.literal(
                         "§f" + t.displayName + " Lv." + lv + "§7 — " + t.effectText), mx, my);
             }
-            x += ICON_STEP;
+            n++;
+            if (column) {
+                x = left + ICON_COL_X + (n % ICON_COL_PER_ROW) * ICON_STEP;
+                y = top + ICON_COL_Y + (n / ICON_COL_PER_ROW) * ICON_STEP;
+            } else {
+                x += ICON_STEP;
+            }
         }
+    }
+
+    /** 这档箱子允许几类（= 分类列表的行数） */
+    private int rowCount() {
+        int n = 0;
+        for (AmmoCategory c : AmmoCategory.values()) {
+            if (menu.allows(c)) {
+                n++;
+            }
+        }
+        return n;
     }
 
     private ItemStack iconFor(CrateUpgradeType t, int lv) {
@@ -193,7 +220,7 @@ public class AmmoCrateScreen extends AbstractContainerScreen<AmmoCrateMenu> {
 
         // 2026-11-14：按钮字面跟着配置走，别再硬写 "+50"
         drawButton(g, "+" + Config.crateButtonStep, x + BTN_ADD_X, y, BTN_ADD_W, ROW_H, mx, my);
-        drawButton(g, "满", x + BTN_FULL_X, y, BTN_FULL_W, ROW_H, mx, my);
+        drawButton(g, net.minecraft.network.chat.Component.translatable("gui.tacz_ammodata.crate.max").getString(), x + BTN_FULL_X, y, BTN_FULL_W, ROW_H, mx, my);
     }
 
     private void drawButton(GuiGraphics g, String label, int x, int y, int w, int h,
@@ -217,9 +244,9 @@ public class AmmoCrateScreen extends AbstractContainerScreen<AmmoCrateMenu> {
         if (button == 0) {
             if (hit(mx, my, left + BTN_ALL_X, top + BTN_ALL_Y, BTN_ALL_W, BTN_ALL_H)) {
                 if (menu.pending() <= 0) {
-                    setNote("没有待分配点数：往左槽放弹料 / 右槽放子弹", C_WARN);
+                    setNote(net.minecraft.network.chat.Component.translatable("gui.tacz_ammodata.crate.no_pending_note").getString(), C_WARN);
                 } else {
-                    setNote("已提交：全部补满", C_OK);
+                    setNote(net.minecraft.network.chat.Component.translatable("gui.tacz_ammodata.crate.sent_fill_all").getString(), C_OK);
                     sendButton(AmmoCrateMenu.BTN_ALL);
                 }
                 return true;
@@ -239,12 +266,12 @@ public class AmmoCrateScreen extends AbstractContainerScreen<AmmoCrateMenu> {
 
                 if (hit(mx, my, x + BTN_ADD_X, y, BTN_ADD_W, ROW_H)) {
                     if (pending <= 0) {
-                        setNote("没有待分配点数：往左槽放弹料 / 右槽放子弹", C_WARN);
+                        setNote(net.minecraft.network.chat.Component.translatable("gui.tacz_ammodata.crate.no_pending_note").getString(), C_WARN);
                     } else if (room <= 0) {
-                        setNote(c.displayName + " 已经满了", C_WARN);
+                        setNote(net.minecraft.network.chat.Component.translatable("gui.tacz_ammodata.crate.row_full", c.displayNameComponent()).getString(), C_WARN);
                     } else {
                         int will = Math.min(Math.min(Config.crateButtonStep, pending), room);
-                        setNote(c.displayName + " +" + will + " 点", C_OK);
+                        setNote(net.minecraft.network.chat.Component.translatable("gui.tacz_ammodata.crate.row_add", c.displayNameComponent(), will).getString(), C_OK);
                         // 用类别序号当按钮 id，别再拿过滤后的行号
                         sendButton(c.ordinal());
                     }
@@ -252,12 +279,12 @@ public class AmmoCrateScreen extends AbstractContainerScreen<AmmoCrateMenu> {
                 }
                 if (hit(mx, my, x + BTN_FULL_X, y, BTN_FULL_W, ROW_H)) {
                     if (pending <= 0) {
-                        setNote("没有待分配点数：往左槽放弹料 / 右槽放子弹", C_WARN);
+                        setNote(net.minecraft.network.chat.Component.translatable("gui.tacz_ammodata.crate.no_pending_note").getString(), C_WARN);
                     } else if (room <= 0) {
-                        setNote(c.displayName + " 已经满了", C_WARN);
+                        setNote(net.minecraft.network.chat.Component.translatable("gui.tacz_ammodata.crate.row_full", c.displayNameComponent()).getString(), C_WARN);
                     } else {
                         int will = Math.min(pending, room);
-                        setNote(c.displayName + " +" + will + " 点", C_OK);
+                        setNote(net.minecraft.network.chat.Component.translatable("gui.tacz_ammodata.crate.row_add", c.displayNameComponent(), will).getString(), C_OK);
                         sendButton(AmmoCrateMenu.BTN_FILL_OFFSET + c.ordinal());
                     }
                     return true;

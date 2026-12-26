@@ -101,8 +101,6 @@ public final class EnergyChargeHandler {
             return 0;
         }
         got = storage.extractEnergy(got, false);
-        if (got > 0 && Config.logReload) {
-        }
         return Math.max(0, got);
     }
 

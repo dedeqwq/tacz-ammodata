@@ -46,7 +46,7 @@ public final class Config {
      * BASE_WEIGHT（手枪30 / 冲锋120 / 霰弹96 / 步枪90 / 狙击80 / 机枪150 / 重武24），
      * 整合包作者调不了。现在按类别提到 {@code crate.share.<类>}。
      *
-     * <p>语义：这七个数**只表示相对比例**，不表示绝对点数。
+     * <p>语义：这些数**只表示相对比例**，不表示绝对点数。
      * 箱子总容量（crate.baseCapacity.*）会按这个比例切给各类。
      */
     private static final Map<AmmoCategory, ForgeConfigSpec.IntValue> CRATE_SHARE = new EnumMap<>(AmmoCategory.class);
@@ -81,7 +81,11 @@ public final class Config {
         DEFAULTS.put(AmmoCategory.RIFLE,   new int[]{135, 200, 270, 540, 1080, 2160});
         DEFAULTS.put(AmmoCategory.SNIPER,  new int[]{120, 180, 240, 480, 960, 1920});
         DEFAULTS.put(AmmoCategory.MG,      new int[]{225, 340, 450, 900, 1800, 3600});
-        DEFAULTS.put(AmmoCategory.RPG,     new int[]{36, 54, 72, 144, 288, 576});
+        // 2026-12-24 主人定：重型武器弹基础 36→60，其余档同比例改（60/90/120/240/480/960），
+        // 不然铜档 54 会比基础 60 还小，升档反而降容量。
+        DEFAULTS.put(AmmoCategory.RPG,     new int[]{60, 90, 120, 240, 480, 960});
+        // 2026-12-19 主人定：射手步枪基础 100（「比步枪小一点」），其余档照常规倍率（×1.5 / 2 / 4 / 8 / 16）
+        DEFAULTS.put(AmmoCategory.DMR,     new int[]{100, 150, 200, 400, 800, 1600});
 
         // 弹药箱分配比例默认值（2026-11-14 主人定的那组，原 AmmoCrateData.BASE_WEIGHT）
         CRATE_SHARE_DEFAULTS.put(AmmoCategory.PISTOL,  30);
@@ -91,6 +95,8 @@ public final class Config {
         CRATE_SHARE_DEFAULTS.put(AmmoCategory.SNIPER,  80);
         CRATE_SHARE_DEFAULTS.put(AmmoCategory.MG,     150);
         CRATE_SHARE_DEFAULTS.put(AmmoCategory.RPG,     24);
+        // 2026-12-19：射手步枪的分配比例，取步枪（90）和狙击（80）中间
+        CRATE_SHARE_DEFAULTS.put(AmmoCategory.DMR,      85);
     }
 
     static {
@@ -116,7 +122,7 @@ public final class Config {
 
         // ===== 弹药箱的类别分配比例（2026-12-09 从 AmmoCrateData 提上来的）=====
         BUILDER.comment("========== 弹药箱类别分配比例 ==========",
-                        "箱子总容量（见 crate.baseCapacity.*）按这七个数的比例切给各类。",
+                        "箱子总容量（见 crate.baseCapacity.*）按这 8 个数的比例切给各类。",
                         "**只表示相对比例，不是绝对点数** —— 想让哪类占更多地方就把它的数调大。",
                         "例：手枪 30、机枪 150 → 机枪分到的容量是手枪的 5 倍。",
                         "全填 0 会让箱子没有容量，别这么干。")
@@ -152,9 +158,9 @@ public final class Config {
 
     private static final ForgeConfigSpec.BooleanValue HUD_ENABLED = BUILDER
             .comment("========== 自制弹药 HUD ==========",
-                    "7 类横排的图标 + 黄色计量条，支持拖动位置。",
+                    "8 类横排的图标 + 黄色计量条，支持拖动位置。",
                     "TaCZ 原生 HUD 显示的是「当前这把枪的备弹」；",
-                    "本 HUD 显示的是「7 大类各自的弹药袋存量」，两者互补，可以同时开。",
+                    "本 HUD 显示的是「8 大类各自的弹药袋存量」，两者互补，可以同时开。",
                     "默认关闭。")
             .define("hud.enabled", false);
 
@@ -193,7 +199,7 @@ public final class Config {
 
     // ===== 2026-11-21：HUD 自由拖动坐标 =====
     //
-    // 设计稿 V2（_明细\TACZ_HUD设计.md）：7 类横排、图标 32×32 在上、黄条 6px 在下，
+    // 设计稿 V2（_明细\TACZ_HUD设计.md）：8 类横排、图标 32×32 在上、黄条 6px 在下，
     // 支持拖动、位置存配置、退出重进还在原处。
     //
     // 坐标存的是**左上角绝对像素**，不是四角枚举 —— 四角模式保留只做「重置」用。
@@ -216,7 +222,7 @@ public final class Config {
     //    默认值按「7 格横排 ≈ 物品栏宽度」定：24*7 + 3*6 = 186 逻辑像素。
     private static final ForgeConfigSpec.IntValue HUD_CELL_SIZE = BUILDER
             .comment("每个弹药格子的边长（逻辑像素）",
-                    "默认 24 = 图标 16 + 计量条 4 + 上下边框 2×2",
+                    "默认 26 = 图标 16 + 计量条 6 + 上下边框 2×2",
                     "注意：游戏还会乘 GUI Scale，Scale=2 时实际占 2 倍屏幕像素",
                     "觉得太大就往小调，太小就往大调")
             .defineInRange("hud.cellSize", 26, 8, 96);
@@ -238,7 +244,7 @@ public final class Config {
 
     private static final ForgeConfigSpec.IntValue HUD_BAR_SEGMENTS = BUILDER
             .comment("计量条分成几格（一格一格的那种）",
-                    "默认 5 = 分成 5 小格（格子小的时候段数太多会糊）",
+                    "默认 6 = 分成 6 小格（格子小的时候段数太多会糊）",
                     "设成 1 就是以前那条连续填充的样式")
             .defineInRange("hud.barSegments", 6, 1, 32);
 
@@ -248,8 +254,8 @@ public final class Config {
 
     private static final ForgeConfigSpec.BooleanValue HUD_VERTICAL = BUILDER
             .comment("排列方向",
-                    "false = 横排（7 类从左到右）",
-                    "true  = 竖排（7 类从上到下）")
+                    "false = 横排（8 类从左到右）",
+                    "true  = 竖排（8 类从上到下）")
             .define("hud.vertical", false);
 
     private static final ForgeConfigSpec.BooleanValue HUD_SHOW_AMOUNT = BUILDER
@@ -259,13 +265,13 @@ public final class Config {
             .define("hud.showAmount", false);
 
     private static final ForgeConfigSpec.IntValue HUD_COLOR_BAR_BG = BUILDER
-            .comment("计量条底槽颜色（十六进制 RGB）",
-                    "默认 0x222222 深灰")
+                .comment("计量条底槽颜色（十六进制 RGB）",
+                    "默认 0x000000 纯黑")
             .defineInRange("hud.colorBarBg", 0x000000, 0, 0xFFFFFF);
 
     private static final ForgeConfigSpec.IntValue HUD_COLOR_BAR_EMPTY = BUILDER
-            .comment("计量条已消耗部分的颜色",
-                    "默认 0x404040 中灰")
+                .comment("计量条已消耗部分的颜色",
+                    "默认 0x000000 纯黑")
             .defineInRange("hud.colorBarEmpty", 0x000000, 0, 0xFFFFFF);
 
     private static final ForgeConfigSpec.IntValue HUD_COLOR_BAR_FRAME = BUILDER
@@ -274,8 +280,8 @@ public final class Config {
             .defineInRange("hud.colorBarFrame", 0x000000, 0, 0xFFFFFF);
 
     private static final ForgeConfigSpec.IntValue HUD_COLOR_CELL_BG = BUILDER
-            .comment("格子底色",
-                    "默认 0x000000 纯黑，配合边框用")
+                .comment("格子底色",
+                    "默认 0x8B8B8B 中灰（原版物品栏格子的颜色）")
             .defineInRange("hud.colorCellBg", 0x8B8B8B, 0, 0xFFFFFF);
 
     private static final ForgeConfigSpec.IntValue HUD_COLOR_SLOT_SHADOW = BUILDER
@@ -303,45 +309,6 @@ public final class Config {
             .comment("使用冷却（tick，20 tick = 1 秒）")
             .defineInRange("emergency.cooldownTicks", 40, 0, 72000);
 
-    // ==================== 弹药价值倍率（补给包扣费）====================
-    //
-    // 补给包有个「弹药池」。补不同类别，扣池子的量不一样：
-    //   手枪/冲锋 1 倍 → 初级包能补 100 发
-    //   霰弹      5 倍 → 只能补 20 发（一发霰弹是 8~16 颗弹丸，值这个价）
-    //   步枪      2 倍 → 50 发
-    //   狙击      8 倍 → 12 发
-    //   机枪      3 倍 → 33 发
-    //   火箭      20 倍 → 5 发
-    //
-    // 整合包作者可以按自己的平衡调这些数字。
-
-    private static final Map<AmmoCategory, ForgeConfigSpec.IntValue> AMMO_COST = new EnumMap<>(AmmoCategory.class);
-
-    static {
-        BUILDER.comment("========== 弹药价值倍率 ==========",
-                        "补给包每补 1 发，扣掉池子里的多少点",
-                        "数字越大越贵。手枪便宜、火箭最贵")
-                .push("cost");
-        for (AmmoCategory c : AmmoCategory.values()) {
-            AMMO_COST.put(c, BUILDER
-                    .comment(c.displayName + " 每发的池子消耗")
-                    .defineInRange(c.key(), defaultCost(c), 1, 100));
-        }
-        BUILDER.pop();
-    }
-
-    /** 默认倍率 */
-    private static int defaultCost(AmmoCategory c) {
-        return switch (c) {
-            case PISTOL, SMG -> 1;
-            case RIFLE -> 2;
-            case MG -> 3;
-            case SHOTGUN -> 5;
-            case SNIPER -> 8;
-            case RPG -> 20;
-        };
-    }
-
     // ==================== 原版子弹装填（已删，别加回来）====================
     //
     // 2026-11-09 主人拍板：**不要「背包子弹自动压进弹药表」**。
@@ -352,7 +319,7 @@ public final class Config {
 
     // ==================== 能量挂带（能量武器）====================
     //
-    // 主人 2026-11-08 定：能量枪（换弹类型 fuel）不吃 7 类弹药表，吃独立的能量池。
+    // 主人 2026-11-08 定：能量枪（换弹类型 fuel）不吃 8 类弹药表，吃独立的能量池。
     // 容量按扩容链翻倍；充能靠 Forge 的 IEnergyStorage（Mekanism / 龙研 / 通量 都能接）。
 
     private static final ForgeConfigSpec.IntValue ENERGY_CAP_BASE = BUILDER
@@ -419,11 +386,10 @@ public final class Config {
                     "false = 不检测，维持旧行为（没电就是没电）")
             .define("energy.autoDetect", true);
 
-    private static final ForgeConfigSpec.BooleanValue ENERGY_FORCE_AMMO = BUILDER
-            .comment("强制所有能量枪都走弹药点：",
-                    "true  = 无视检测，fuel 枪一律当普通枪，占弹药袋点数（不想让玩家搞充电设施就用这个）",
-                    "false = 按上面的 autoDetect 走")
-            .define("energy.forceAmmoMode", false);
+    // 2026-12-26 主人定：删掉 energy.forceAmmoMode。
+    //   12-08 能量枪统一走特殊池以后，这个开关只剩「把枪踢出电量那条路」的效果，
+    //   踢出去以后立刻被 SpecialPool.handles() 接走，等于什么都没改。
+    //   没挂带 / 没电的能量枪本来就走特殊弹药（燃油、水杯那一类），不需要开关。
 
     private static final ForgeConfigSpec.IntValue ENERGY_DETECT_INTERVAL = BUILDER
             .comment("多久重新评估一次「这个玩家有没有电可用」（tick，20 = 1 秒）")
@@ -437,7 +403,7 @@ public final class Config {
     // ===== 2026-12-08：特殊池（隐藏弹药条）=====
     //
     // 原本是「能量枪无电降级池」，2026-12-08 升级成通用特殊池：
-    //   任何弹药口径对不上 7 类体系、或者不想让它污染普通弹药经济的枪，
+    //   任何弹药口径对不上 8 类体系、或者不想让它污染普通弹药经济的枪，
     //   只要在 special_pool.json 里登记口径，就吃这条池。
     //
     // 背景：无电环境里能量枪退回弹药表后，按 ammo_weights 扣点，但能量弹的
@@ -445,7 +411,7 @@ public final class Config {
     //   导致「基础挂带塞 135 发」，价格和容量完全对不上。
     //
     // 设计：
-    //   · **隐藏弹药条** —— 不在 AmmoCategory 那 7 类里，弹药箱界面永远不显示
+    //   · **隐藏弹药条** —— 不在 AmmoCategory 那 8 类里，弹药箱界面永远不显示
     //   · 满池默认 100 点，**不受弹药袋 / 挂带等级影响，不可升级**
     //   · **每次换弹按口径扣固定点数**，不按发数扣
     //     （800 发大弹匣和单发枪一样对待，避免大弹匣白嫖）
@@ -468,9 +434,10 @@ public final class Config {
             .define("special.hud", true);
 
     private static final ForgeConfigSpec.BooleanValue SPECIAL_CRATE = BUILDER
-            .comment("弹药箱「全部补满」之后，7 类都吃饱了，剩下的零头是否自动补给特殊口径",
-                    "★ 这件事**完全在后台做，界面上不出现第 8 类**，原有的 7 类行不变",
-                    "只在你点「全部补满」且 7 类全满时才触发，不会抢你手动分配的点数")
+            .comment("弹药箱「全部补满」之后，本档能收的类别都吃饱了，剩下的零头是否自动补给特殊枪的弹药条",
+                    "★ 这件事**完全在后台做，界面上不出现特殊池这一行**，原有各类的行不变",
+                    "只有中级和高级箱会给（初级箱只管手枪 / 冲锋枪 / 霰弹，不管特殊枪）；",
+                    "只在你点「全部补满」且本档类别全满时才触发，不会抢你手动分配的点数")
             .define("special.crateFill", true);
 
     private static final ForgeConfigSpec.IntValue SPECIAL_RATIO = BUILDER
@@ -482,7 +449,7 @@ public final class Config {
     // ===== 2026-11-19：全局弹药容量倍率 =====
     private static final ForgeConfigSpec.DoubleValue CAPACITY_MULTIPLIER = BUILDER
             .comment("========== 全局弹药容量倍率 ==========",
-                    "把上面 capacity.<类>.<档> 那 42 个数字**整体**乘这个倍率，",
+                    "把上面 capacity.<类>.<档> 那 48 个数字**整体**乘这个倍率，",
                     "不用逐个改，一个数就能调「硬核 / 爽包」。",
                     "",
                     "  0.1  = 容量只剩一成（极硬核，打几发就空）",
@@ -593,7 +560,7 @@ public final class Config {
             .defineInRange("tuning.emergencyPool.elite", 800, 1, 1_000_000);
 
     private static final ForgeConfigSpec.IntValue TUNE_STATION_SMALL = BUILDER
-            .comment("弹药台（1 格）的弹药点容量。默认 5000：够补满下界合金全部 7 类一次多")
+            .comment("弹药台（1 格）的弹药点容量，默认 5000（放下时是 0 点，要往里存弹）")
             .defineInRange("tuning.stationPoints.small", 5_000, 0, 100_000_000);
 
     private static final ForgeConfigSpec.IntValue TUNE_EXPLOSION_CAP = BUILDER
@@ -605,6 +572,25 @@ public final class Config {
             .comment("创造弹药台的爆炸威力（默认 64 = 一版上限）",
                     "⚠️ 同上一档，超过 64 换来的是卡顿而不是范围")
             .defineInRange("tuning.creativeExplosionPower", 64, 4, 128);
+    // ===== 2026-12-14：弹药箱殉爆威力（主人定：跟着箱里的量动态变）=====
+    //
+    // 空箱不炸；威力 = 装满程度 × 这一档的满箱威力 × 扩容加成。
+    //   满箱威力：初级 4（= TNT）/ 中级 8 / 高级 16（主人 12-14 报的数）
+    //   扩容加成：没扩容 ×1，每升一级扩容加一档，下界合金（满扩容）× crateBlastUpgradeFactor
+    //   → 高级箱满扩容后装满 = 16 × 4 = 64，只有它追得上创造弹药箱
+    private static final ForgeConfigSpec.DoubleValue TUNE_CRATE_BLAST_BASIC = BUILDER
+            .comment("初级弹药箱装满时的殉爆威力（原版 TNT 是 4）")
+            .defineInRange("tuning.crateBlastFull.basic", 4.0, 0.0, 64.0);
+    private static final ForgeConfigSpec.DoubleValue TUNE_CRATE_BLAST_INTERMEDIATE = BUILDER
+            .comment("中级弹药箱装满时的殉爆威力")
+            .defineInRange("tuning.crateBlastFull.intermediate", 8.0, 0.0, 64.0);
+    private static final ForgeConfigSpec.DoubleValue TUNE_CRATE_BLAST_ADVANCED = BUILDER
+            .comment("高级弹药箱装满时的殉爆威力（指没扩容的箱子）")
+            .defineInRange("tuning.crateBlastFull.advanced", 16.0, 0.0, 64.0);
+    private static final ForgeConfigSpec.DoubleValue TUNE_CRATE_BLAST_UPGRADE_FACTOR = BUILDER
+            .comment("满扩容（下界合金）时，满箱威力是没扩容时的几倍；中间几级扩容按级数平均加",
+                    "默认 4：高级箱 16 × 4 = 64，和创造弹药箱一样（初级 4 → 16，中级 8 → 32）")
+            .defineInRange("tuning.crateBlastUpgradeFactor", 4.0, 1.0, 16.0);
 
     // ===== 2026-12-10：弹药台两条爆炸路径，拆成两个独立开关 =====
     //
@@ -725,9 +711,6 @@ public final class Config {
     // ==================== 运行时缓存 ====================
 
     private static final Map<AmmoCategory, int[]> CAP = new EnumMap<>(AmmoCategory.class);
-    /** 运行时缓存：每类弹药的价值倍率 */
-    private static final Map<AmmoCategory, Integer> COST = new EnumMap<>(AmmoCategory.class);
-
     public static boolean logReload = false;
     public static boolean showReloadMessage = true;
     public static boolean autoRefillOnSpawn = false;
@@ -805,8 +788,6 @@ public final class Config {
     //   这样没电也能正常打，只是吃弹药袋而已。
     /** 是否自动检测电能环境（false = 永远当作有电，维持旧行为） */
     public static boolean energyAutoDetect = true;
-    /** 强制把所有能量枪当普通枪（无视检测，全走弹药点） */
-    public static boolean energyForceAmmoMode = false;
     /** 探测间隔（tick）：多久重新评估一次「这个玩家有没有电可用」 */
     public static int energyDetectInterval = 200;
     /** 判定窗口（tick）：最近这么多 tick 内真充到过电，才算「有电环境」 */
@@ -847,6 +828,12 @@ public final class Config {
     /** 爆炸威力上限（可随便填，后果自负） */
     public static int explosionPowerCap = 64;
     public static int creativeExplosionPower = 64;
+    /** 弹药箱装满时的殉爆威力（2026-12-14）：初级 / 中级 / 高级，空箱不炸 */
+    public static double crateBlastFullBasic = 4.0;
+    public static double crateBlastFullIntermediate = 8.0;
+    public static double crateBlastFullAdvanced = 16.0;
+    /** 满扩容时弹药箱的满箱威力是没扩容时的几倍（2026-12-14） */
+    public static double crateBlastUpgradeFactor = 4.0;
     /** 2026-12-10：弹药台被火/岩浆烤到会不会自爆 */
     public static boolean stationDetonateHeat = true;
     /** 2026-12-10：弹药台被别的爆炸波及时会不会殉爆（默认关） */
@@ -925,6 +912,24 @@ public final class Config {
         return cap(c, 0);
     }
 
+    /**
+     * 某类某一级**没乘倍率**的容量（配置界面显示 / 重置用）。
+     *
+     * <p>2026-12-26 修：界面以前拿 {@link #capacityFor}（已乘 capacityMultiplier）填输入框，
+     * 保存时原样写回配置，下一次 bake 又乘一遍 —— 倍率不是 1 时，点一次保存容量就翻一次倍。
+     * 界面要显示 / 写回的是配置里的原始值，走这两个方法。
+     */
+    public static int rawCapacity(AmmoCategory c, int tier) {
+        int t = Math.max(0, Math.min(tier, 5));
+        int[] arr = CAP.get(c);
+        return arr == null ? DEFAULTS.get(c)[t] : arr[t];
+    }
+
+    /** 某类某一级容量的出厂默认值（配置界面「重置」用） */
+    public static int defaultCapacity(AmmoCategory c, int tier) {
+        return DEFAULTS.get(c)[Math.max(0, Math.min(tier, 5))];
+    }
+
     public static int copperCapacity(AmmoCategory c) {
         return cap(c, 1);
     }
@@ -970,7 +975,7 @@ public final class Config {
      * 2026-11-19：**全局弹药容量倍率**。
      *
      * <p>主人要的功能：基础弹药容量可以整体缩放，0.1 ~ 10 倍，
-     * 这样整合包作者想调「硬核/爽包」不用逐个改 7 类 × 6 档共 42 个数字，
+     * 这样整合包作者想调「硬核/爽包」不用逐个改 8 类 × 6 档共 48 个数字，
      * 一个倍率全搞定。
      *
      * <p>作用点选在 {@link #cap(AmmoCategory, int)} —— 这是所有容量读取的**唯一入口**
@@ -986,11 +991,6 @@ public final class Config {
         }
         int scaled = (int) Math.round(base * m);
         return Math.max(1, scaled);
-    }
-
-    /** 某类弹药每补 1 发要扣多少池子 */
-    public static int ammoCost(AmmoCategory c) {
-        return COST.getOrDefault(c, 1);
     }
 
     /**
@@ -1012,11 +1012,13 @@ public final class Config {
         if (target == null) {
             return;
         }
-        target.set(Math.max(1, Math.min(value, 1_000_000)));
+        int clamped = Math.max(1, Math.min(value, 1_000_000));
+        target.set(clamped);
 
         int[] arr = CAP.get(c);
         if (arr != null) {
-            arr[Math.max(0, Math.min(tier, 5))] = value;
+            // 2026-12-26 修：缓存和配置写同一个夹过的值（以前缓存存的是没夹的）
+            arr[Math.max(0, Math.min(tier, 5))] = clamped;
         }
     }
 
@@ -1093,6 +1095,10 @@ public final class Config {
         TUNE_STATION_SMALL.set(stationPointsSmall);
         TUNE_EXPLOSION_CAP.set(explosionPowerCap);
         TUNE_EXPLOSION_CREATIVE.set(creativeExplosionPower);
+        TUNE_CRATE_BLAST_BASIC.set(crateBlastFullBasic);
+        TUNE_CRATE_BLAST_INTERMEDIATE.set(crateBlastFullIntermediate);
+        TUNE_CRATE_BLAST_ADVANCED.set(crateBlastFullAdvanced);
+        TUNE_CRATE_BLAST_UPGRADE_FACTOR.set(crateBlastUpgradeFactor);
         TUNE_STATION_DETONATE_HEAT.set(stationDetonateHeat);
         TUNE_STATION_DETONATE_CHAIN.set(stationDetonateChain);
         TUNE_CHARGE_INTERVAL.set(chargeScanInterval);
@@ -1128,6 +1134,11 @@ public final class Config {
     }
 
     /** 等级显示名 */
+    /** 给玩家看的档位名（走 lang：tier.tacz_ammodata.<档位>）；日志和命令仍用 tierName */
+    public static net.minecraft.network.chat.MutableComponent tierNameComponent(int tier) {
+        return net.minecraft.network.chat.Component.translatable("tier.tacz_ammodata." + Math.max(0, Math.min(tier, 5)));
+    }
+
     public static String tierName(int tier) {
         return switch (tier) {
             case 1 -> "铜";
@@ -1205,7 +1216,6 @@ public final class Config {
             energyTaczHud = ENERGY_TACZ_HUD.get();
             energyChatStatus = ENERGY_CHAT_STATUS.get();
             energyAutoDetect = ENERGY_AUTO_DETECT.get();
-            energyForceAmmoMode = ENERGY_FORCE_AMMO.get();
             energyDetectInterval = ENERGY_DETECT_INTERVAL.get();
             energyDetectWindow = ENERGY_DETECT_WINDOW.get();
             specialCapacity = SPECIAL_CAPACITY.get();
@@ -1228,6 +1238,10 @@ public final class Config {
             stationPointsSmall = TUNE_STATION_SMALL.get();
             explosionPowerCap = TUNE_EXPLOSION_CAP.get();
             creativeExplosionPower = TUNE_EXPLOSION_CREATIVE.get();
+            crateBlastFullBasic = TUNE_CRATE_BLAST_BASIC.get();
+            crateBlastFullIntermediate = TUNE_CRATE_BLAST_INTERMEDIATE.get();
+            crateBlastFullAdvanced = TUNE_CRATE_BLAST_ADVANCED.get();
+            crateBlastUpgradeFactor = TUNE_CRATE_BLAST_UPGRADE_FACTOR.get();
             stationDetonateHeat = TUNE_STATION_DETONATE_HEAT.get();
             stationDetonateChain = TUNE_STATION_DETONATE_CHAIN.get();
             chargeScanInterval = TUNE_CHARGE_INTERVAL.get();
@@ -1257,10 +1271,6 @@ public final class Config {
             keepTierOnDeath = KEEP_TIER_ON_DEATH.get();
             keepStoredOnDeath = KEEP_STORED_ON_DEATH.get();
             keepNanoOnDeath = KEEP_NANO_ON_DEATH.get();
-            for (AmmoCategory c : AmmoCategory.values()) {
-                ForgeConfigSpec.IntValue v = AMMO_COST.get(c);
-                COST.put(c, v == null ? 1 : v.get());
-            }
         } catch (IllegalStateException ignored) {
             // 配置尚未加载完，先用默认值顶着
         }

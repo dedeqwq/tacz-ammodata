@@ -18,7 +18,7 @@ import net.minecraftforge.api.distmarker.OnlyIn;
  *   <li>编辑态强制显示，绕开 {@code hud.hideWhenGuiOpen}</li>
  * </ul>
  *
- * <p>入口：配置界面的「调整位置」按钮，或命令 {@code /ammodata hud edit}。
+ * <p>入口：配置界面的「▶ 调整 HUD 位置」开关（没有对应的命令）。</p>
  */
 @OnlyIn(Dist.CLIENT)
 public final class HudEditScreen extends Screen {
@@ -36,8 +36,11 @@ public final class HudEditScreen extends Screen {
     private int originX;
     private int originY;
 
+    /** 这次进编辑界面有没有真的挪过位置（拖过 / V 切过方向） */
+    private boolean moved;
+
     public HudEditScreen() {
-        super(Component.literal("调整弹药 HUD 位置"));
+        super(net.minecraft.network.chat.Component.translatable("gui.tacz_ammodata.hud_edit.title"));
     }
 
     @Override
@@ -57,8 +60,14 @@ public final class HudEditScreen extends Screen {
     public void removed() {
         // 关屏时退出编辑态并落盘
         AmmoHudOverlay.editMode = false;
-        Config.hudX = originX;
-        Config.hudY = originY;
+        // 2026-12-26 修：只有真挪过位置才写 hud.x / hud.y。
+        //   以前进来按个 ESC 也写 —— 写的是 init() 按四角自动算出来的绝对坐标，
+        //   hud.position / hud.padding 从此失效，换分辨率 HUD 也不跟着走了。
+        //   滚轮调格子大小、V 切方向照样要落盘，所以下面照常保存。
+        if (moved) {
+            Config.hudX = originX;
+            Config.hudY = originY;
+        }
         // 和 ConfigScreen 一样的落盘路径：先写进 spec，再让 spec 保存
         Config.pushToSpec();
         Config.SPEC.save();
@@ -114,12 +123,11 @@ public final class HudEditScreen extends Screen {
 
     private void drawHint(GuiGraphics graphics, int hudWidth) {
         String[] lines = {
-                "拖动 = 移动位置",
-                "滚轮 = 放大 / 缩小",
-                "V 键 = 横排 / 竖排切换",
-                "松手即保存 · ESC 退出并写入配置",
-                String.format("坐标 %d,%d  ·  格子 %dpx  ·  %s",
-                        originX, originY, Config.hudCellSize, Config.hudVertical ? "竖排" : "横排")
+                net.minecraft.network.chat.Component.translatable("gui.tacz_ammodata.hud_edit.hint_drag").getString(),
+                net.minecraft.network.chat.Component.translatable("gui.tacz_ammodata.hud_edit.hint_scroll").getString(),
+                net.minecraft.network.chat.Component.translatable("gui.tacz_ammodata.hud_edit.hint_vkey").getString(),
+                net.minecraft.network.chat.Component.translatable("gui.tacz_ammodata.hud_edit.hint_save").getString(),
+                net.minecraft.network.chat.Component.translatable("gui.tacz_ammodata.hud_edit.hint_pos", originX, originY, Config.hudCellSize, Config.hudVertical ? net.minecraft.network.chat.Component.translatable("gui.tacz_ammodata.hud_edit.vertical") : net.minecraft.network.chat.Component.translatable("gui.tacz_ammodata.hud_edit.horizontal")).getString()
         };
         int padX = 8;
         int lineH = font.lineHeight + 2;
@@ -163,6 +171,7 @@ public final class HudEditScreen extends Screen {
         // V 键切横竖（KEY_V = 86）
         if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_V) {
             Config.hudVertical = !Config.hudVertical;
+            moved = true;
             Config.hudX = originX;
             Config.hudY = originY;
             clampOrigin();
@@ -225,6 +234,7 @@ public final class HudEditScreen extends Screen {
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
         if (dragging) {
             dragging = false;
+            moved = true;
             // 松手先写静态字段，关屏时统一落盘
             Config.hudX = originX;
             Config.hudY = originY;

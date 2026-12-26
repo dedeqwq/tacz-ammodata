@@ -157,6 +157,29 @@ public class AmmoCrateCooking {
         return added;
     }
 
+    /**
+     * 右槽里这摞子弹一共值多少点 —— 和 {@link #convertAmmo()} 同一套算法
+     * （口径权重 × 高效产出加成，整摞一起算），只是算个数，不动槽里的东西。
+     *
+     * 给殉爆威力用。2026-12-14 主人定：以前不分轻重一律按每发 4 点算，
+     * 一箱重弹和一箱手枪弹炸得一样狠；现在这槽子弹能转出多少点，就按多少点烧。
+     *
+     * @return 0 = 槽是空的 / 放的不是 TaCZ 子弹
+     */
+    public int ammoInputPoints() {
+        if (ammoInput.isEmpty()) {
+            return 0;
+        }
+        IAmmo ammo = IAmmo.getIAmmoOrNull(ammoInput);
+        if (ammo == null) {
+            return 0;
+        }
+        ResourceLocation ammoId = ammo.getAmmoId(ammoInput);
+        int weight = Math.max(1, AmmoWeights.of(ammoId));
+        int bonusPct = data.hasEfficiency() ? Config.crateEfficiencyBonusPct : 0;
+        return (int) ((long) ammoInput.getCount() * weight * (100 + bonusPct) / 100);
+    }
+
     // ==================== 待分配点数 ====================
 
     public int pending() {

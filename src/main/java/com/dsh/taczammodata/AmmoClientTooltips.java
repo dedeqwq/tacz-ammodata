@@ -46,7 +46,7 @@ public final class AmmoClientTooltips {
 
         AmmoCategory cat = AmmoCategory.ofGun(player.getOffhandItem());
         if (cat == null) {
-            event.getToolTip().add(Component.literal("§8副手没拿枪 → 看不到当前等级")
+            event.getToolTip().add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.live.no_gun")
                     .withStyle(ChatFormatting.DARK_GRAY));
             return;
         }
@@ -55,31 +55,27 @@ public final class AmmoClientTooltips {
 
         if (tierItem) {
             int target = ((AmmoTierItem) stack.getItem()).getTargetTier();
-            event.getToolTip().add(Component.literal(
-                    cat.displayName + "：现在 " + Config.tierName(cur) + "级 → 装完 "
-                            + Config.tierName(target) + "级")
+            event.getToolTip().add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.live.pouch_now_to_target", cat.displayNameComponent(), Config.tierNameComponent(cur), Config.tierNameComponent(target))
                     .withStyle(ChatFormatting.GRAY));
 
             if (cur == target - 1) {
-                event.getToolTip().add(Component.literal("✔ 现在就能装")
+                event.getToolTip().add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.live.ready")
                         .withStyle(ChatFormatting.GREEN));
             } else if (cur >= target) {
-                event.getToolTip().add(Component.literal("✘ 已经 " + Config.tierName(cur) + "级了，这颗用不上")
+                event.getToolTip().add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.live.pouch_already", Config.tierNameComponent(cur))
                         .withStyle(ChatFormatting.DARK_GRAY));
             } else {
-                event.getToolTip().add(Component.literal(
-                                "✘ 不能跳级：得先装到 " + Config.tierName(target - 1) + "级")
+                event.getToolTip().add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.live.pouch_no_skip", Config.tierNameComponent(target - 1))
                         .withStyle(ChatFormatting.RED));
             }
         } else {
-            event.getToolTip().add(Component.literal(cat.displayName + "：现在 " + Config.tierName(cur) + "级")
+            event.getToolTip().add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.live.remover_now", cat.displayNameComponent(), Config.tierNameComponent(cur))
                     .withStyle(ChatFormatting.GRAY));
             if (cur <= 0) {
-                event.getToolTip().add(Component.literal("✘ 还是基础级，拆不出东西")
+                event.getToolTip().add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.live.remover_nothing")
                         .withStyle(ChatFormatting.DARK_GRAY));
             } else {
-                event.getToolTip().add(Component.literal("拆完变 " + Config.tierName(cur - 1)
-                                + "级，退还 " + Config.tierName(cur) + "级扩容包")
+                event.getToolTip().add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.live.remover_after", Config.tierNameComponent(cur - 1), Config.tierNameComponent(cur))
                         .withStyle(ChatFormatting.YELLOW));
             }
         }

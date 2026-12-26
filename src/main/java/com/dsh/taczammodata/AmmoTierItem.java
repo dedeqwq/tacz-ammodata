@@ -47,27 +47,27 @@ public class AmmoTierItem extends Item {
     private static final String[][] FLAVOR = {
             {},
             {
-                    "你在小布袋外面缝了一圈铜片和皮革加固，",
-                    "比原来能多塞一点点弹药了",
+                    "message.tacz_ammodata.pouch.flavor.1.1",
+                    "message.tacz_ammodata.pouch.flavor.1.2",
             },
             {
-                    "在原有的小布袋上加了几个金属夹、小盒子等一大堆东西，",
-                    "更方便携带更多的弹药",
+                    "message.tacz_ammodata.pouch.flavor.2.1",
+                    "message.tacz_ammodata.pouch.flavor.2.2",
             },
             {
-                    "你把自己的弹药挂带镀上了一层黄金，",
-                    "似乎多了点附魔和魔法兼容性，",
-                    "莫名其妙就获得了「扩容 I」附魔，也许是上天恩赐吧",
+                    "message.tacz_ammodata.pouch.flavor.3.1",
+                    "message.tacz_ammodata.pouch.flavor.3.2",
+                    "message.tacz_ammodata.pouch.flavor.3.3",
             },
             {
-                    "利用大部分 §c稀§6世§e珍§a宝§b物§r，你请来了顶尖设计师，",
-                    "重新改良了你的弹药挂袋，重构了大部分区块，",
-                    "达成了极其完美的人机功效的同时，也比之前更能装了",
+                    "message.tacz_ammodata.pouch.flavor.4.1",
+                    "message.tacz_ammodata.pouch.flavor.4.2",
+                    "message.tacz_ammodata.pouch.flavor.4.3",
             },
             {
-                    "这份极其稀少的古代金属，加上你的鬼斧神工，",
-                    "成功将你的挂带强化至前无古人、后无来者般的地步，",
-                    "你现在看起来就像一个重装兵，获得了额外的防御力加成",
+                    "message.tacz_ammodata.pouch.flavor.5.1",
+                    "message.tacz_ammodata.pouch.flavor.5.2",
+                    "message.tacz_ammodata.pouch.flavor.5.3",
             },
     };
 
@@ -104,24 +104,19 @@ public class AmmoTierItem extends Item {
         }
 
         if (cat == null) {
-            sp.displayClientMessage(Component.literal(
-                    "把要升级的那把枪拿在副手（默认按 F 交换副手），再右键弹药袋")
+            sp.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.pouch.need_gun")
                     .withStyle(ChatFormatting.GRAY), true);
             return InteractionResultHolder.fail(bag);
         }
 
         int current = AmmoDataStore.getTier(sp, cat);
         if (current >= targetTier) {
-            sp.displayClientMessage(Component.literal(String.format(
-                    "%s 已经是 %s级了，这个袋子用不上",
-                    cat.displayName, Config.tierName(current)))
+            sp.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.pouch.already", cat.displayNameComponent(), Config.tierNameComponent(current))
                     .withStyle(ChatFormatting.YELLOW), true);
             return InteractionResultHolder.fail(bag);
         }
         if (current != targetTier - 1) {
-            sp.displayClientMessage(Component.literal(String.format(
-                    "%s 还停在 %s级，得先升到 %s级才能用这个",
-                    cat.displayName, Config.tierName(current), Config.tierName(targetTier - 1)))
+            sp.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.pouch.must_upgrade_first", cat.displayNameComponent(), Config.tierNameComponent(current), Config.tierNameComponent(targetTier - 1))
                     .withStyle(ChatFormatting.YELLOW), true);
             return InteractionResultHolder.fail(bag);
         }
@@ -144,9 +139,7 @@ public class AmmoTierItem extends Item {
         level.playSound(null, sp.getX(), sp.getY(), sp.getZ(),
                 SoundEvents.ARMOR_EQUIP_IRON, SoundSource.PLAYERS, 0.9F, 1.2F);
 
-        sp.displayClientMessage(Component.literal(String.format(
-                "%s → %s级，容量 %d → %d",
-                cat.displayName, Config.tierName(targetTier), oldCap, newCap))
+        sp.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.pouch.upgraded", cat.displayNameComponent(), Config.tierNameComponent(targetTier), oldCap, newCap)
                 .withStyle(ChatFormatting.GREEN), true);
         sp.getCooldowns().addCooldown(this, 10);
 
@@ -160,17 +153,17 @@ public class AmmoTierItem extends Item {
 
     @Override
     public void appendHoverText(ItemStack stack, Level level, List<Component> tooltip, TooltipFlag flag) {
-        tooltip.add(Component.literal("把副手那把枪的弹药扩容包升到" + Config.tierName(targetTier) + "级")
+        tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.pouch.upgrade_to", Config.tierNameComponent(targetTier))
                 .withStyle(ChatFormatting.AQUA));
-        tooltip.add(Component.literal("主手拿扩容包 · 副手拿枪 · 右键")
+        tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.pouch.how_to")
                 .withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.literal("必须按顺序升：用一次就没了")
+        tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.pouch.in_order")
                 .withStyle(ChatFormatting.DARK_GRAY));
         for (String line : FLAVOR[Math.max(0, Math.min(targetTier, 5))]) {
-            tooltip.add(Component.literal(line).withStyle(ChatFormatting.WHITE));
+            tooltip.add(Component.translatable(line).withStyle(ChatFormatting.WHITE));
         }
         if (targetTier == 5) {
-            tooltip.add(Component.literal("§6任意一类弹药袋升到下界合金后额外 +8 护甲（多类不叠加）"));
+            tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.pouch.netherite_bonus"));
         }
     }
 }

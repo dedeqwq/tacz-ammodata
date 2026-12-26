@@ -61,7 +61,7 @@ public final class ModuleSystem {
      *
      * @param id          模板 id（如 "tacz_ammodata:iron_ammo_pouch"）
      * @param targetTag   作用于哪些枪（物品 tag，如 "tacz:rifle"）；null = 全部枪
-     * @param category    提升哪一类容量；null = 全部 7 类
+     * @param category    提升哪一类容量；null = 全部 8 类
      * @param flatBonus   固定加成（发）
      * @param percentBonus 百分比加成（相对基础容量，0.1 = +10%）
      * @param tierBonus   直接提升弹药袋等级（0 = 不提）

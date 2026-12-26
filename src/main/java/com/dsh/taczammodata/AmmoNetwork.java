@@ -17,7 +17,7 @@ import java.util.function.Supplier;
  * 客户端-服务端同步。
  *
  * 弹药容量表存在服务端的玩家 PersistentData 里，客户端读不到，
- * 所以每次变化都要把 7 类的「当前量/上限/等级」推给客户端，HUD 才有东西画。
+ * 所以每次变化都要把 8 类的「当前量/上限/等级」推给客户端，HUD 才有东西画。
  */
 public final class AmmoNetwork {
 
@@ -42,7 +42,7 @@ public final class AmmoNetwork {
                 SyncMsg::handle);
     }
 
-    /** 把该玩家全部 7 类容量表推给客户端 */
+    /** 把该玩家全部 8 类容量表推给客户端 */
     public static void syncAll(ServerPlayer player) {
         Map<AmmoCategory, int[]> snap = AmmoDataStore.snapshot(player);
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new SyncMsg(snap));

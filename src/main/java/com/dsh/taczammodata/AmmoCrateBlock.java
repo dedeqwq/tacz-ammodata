@@ -273,29 +273,30 @@ public class AmmoCrateBlock extends Block implements EntityBlock {
      * 威力按箱内存量算（见 {@link AmmoCrateBlockEntity#explosionPower()}），
      * 所以空箱只是普通爆炸，塞满的箱子才炸得狠。
      *
-     * 只在**基座格**触发：中级/高级有多个格子，MC 会对每一格都调一次，
-     * 从基座统一炸一次就够，其余格会被那次爆炸带走。
+     * ===== 2026-12-26 重做：从 wasExploded 换到 onBlockExploded =====
+     *
+     * 反编译 Forge 47.4.28 的 IForgeBlock#onBlockExploded，顺序是：
+     *   ① level.setBlock(pos, AIR, 3)      ← 方块和方块实体在这里就没了（onRemove 连带清理也在这一步跑）
+     *   ② self().wasExploded(level, pos, explosion)
+     * 所以在 wasExploded 里 getBlockEntity(pos) **永远是 null**（多格箱还因为 toBlow 是随机打乱的，
+     * 谁先被扫到不确定）。11-16 那版加的「拿不到实体就 return」等于把殉爆整个关掉了。
+     *
+     * onBlockExploded 是 Forge 这个钩子的入口，**方块、方块实体、BlockState 都还在**，
+     * 而且带着 BlockState，多格箱从任意一格都能反推基座。
      */
     @Override
-    public void wasExploded(Level level, BlockPos pos, net.minecraft.world.level.Explosion explosion) {
-        super.wasExploded(level, pos, explosion);
-        if (level.isClientSide()) {
-            return;
+    public void onBlockExploded(BlockState state, Level level, BlockPos pos,
+                                net.minecraft.world.level.Explosion explosion) {
+        if (!level.isClientSide()) {
+            // 基座带方块实体（存量在那儿）。同组其它格下面会被连带清理成空气，
+            // 空气状态不会再进到这个方法，所以一个箱子一次爆炸只会排一次。
+            BlockPos base = basePos(pos, state);
+            if (level.getBlockEntity(base) instanceof AmmoCrateBlockEntity crate) {
+                HazardUtil.chainDetonate(level, base, crate.explosionPower());
+            }
         }
-        // ⚠️ 2026-11-16（崩溃修复，实测 TNT 炸高级箱直接崩）：
-        //   wasExploded 被调用的时候，这个位置的方块**已经是空气**了 ——
-        //   再 level.getBlockState(pos) 拿到的是 Block{minecraft:air}，
-        //   对它读 state.getValue(FACING) 会抛
-        //     IllegalArgumentException: Cannot get property facing as it does not exist in Block{minecraft:air}
-        //   所以这里**绝对不能**用 level.getBlockState(pos) 反推 basePos。
-        //
-        //   新的判断方式：多格箱子里**只有基座格带 BlockEntity**（见 newBlockEntity），
-        //   所以"能拿到 AmmoCrateBlockEntity"就是基座格；非基座格直接跳过，
-        //   由基座那一次殉爆把其余格子一起带走。
-        if (!(level.getBlockEntity(pos) instanceof AmmoCrateBlockEntity crate)) {
-            return;
-        }
-        HazardUtil.chainDetonate(level, pos, crate.explosionPower());
+        // 原版/Forge 的默认实现：设成空气（顺带 onRemove 清掉同组其它格）+ wasExploded
+        super.onBlockExploded(state, level, pos, explosion);
     }
 
     @Override
@@ -391,14 +392,11 @@ public class AmmoCrateBlock extends Block implements EntityBlock {
                     }
                 }
                 if (player instanceof ServerPlayer sp) {
-                    sp.displayClientMessage(Component.literal(
-                                    "§a灌入 " + added + " 弹药点（包里共 " + pack.remaining(target) + "）")
+                    sp.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.crate.poured", added, pack.remaining(target))
                             .withStyle(net.minecraft.ChatFormatting.GREEN), true);
                 }
             } else if (player instanceof ServerPlayer sp) {
-                sp.displayClientMessage(Component.literal(pack.isFull(target)
-                                ? "§7这个包已经满了"
-                                : "§7没有可灌的点数，或这个包必须先用空")
+                sp.displayClientMessage(pack.isFull(target) ? net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.crate.pack_full") : net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.crate.pack_cannot_fill")
                         .withStyle(net.minecraft.ChatFormatting.GRAY), true);
             }
             return InteractionResult.SUCCESS;
@@ -428,10 +426,12 @@ public class AmmoCrateBlock extends Block implements EntityBlock {
                 poured += added;
             }
 
-            // 2026-12-08：7 类吃饱后，剩下的零头顺手补特殊池（跟界面「全部补满」一个规矩）。
-            //   ⚠️ 必须放在 7 类分配循环**之后**，否则会抢走本该给 7 类的点数。
+            // 2026-12-08：8 类吃饱后，剩下的零头顺手补特殊池（跟界面「全部补满」一个规矩）。
+            //   ⚠️ 必须放在 8 类分配循环**之后**，否则会抢走本该给 8 类的点数。
+            // 2026-12-19 主人定：特殊池只有中级、高级箱会给（见 AmmoCrateData.Tier.feedsSpecialPool）
             int poolAdded = 0;
-            if (player instanceof ServerPlayer sp0 && Config.specialCrateFill) {
+            if (player instanceof ServerPlayer sp0 && Config.specialCrateFill
+                    && crate.data().tier().feedsSpecialPool()) {
                 boolean full = true;
                 for (AmmoCategory c : AmmoCategory.values()) {
                     if (!crate.data().tier().allows(c)) {
@@ -462,17 +462,16 @@ public class AmmoCrateBlock extends Block implements EntityBlock {
                 if (poured > 0 || poolAdded > 0) {
                     ReloadHandler.syncGunsToTable(sp);
                     AmmoNetwork.syncAll(sp);
-                    String msg = "§a快速补充：" + poured + " 点已分配";
+                    net.minecraft.network.chat.MutableComponent msg = net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.crate.quick_resupply", poured);
                     if (poolAdded > 0 && poured == 0) {
-                        // 2026-12-08 主人定：不主动提特殊池。7 类早就满了、只补了池子时，
+                        // 2026-12-08 主人定：不主动提特殊池。8 类早就满了、只补了池子时，
                         //   仍要让玩家看到「有反应」，所以给一句中性的补满提示。
-                        msg = "§a快速补充：弹药已补满";
+                        msg = net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.crate.quick_resupply_full");
                     }
-                    sp.displayClientMessage(Component.literal(msg)
+                    sp.displayClientMessage(msg
                             .withStyle(net.minecraft.ChatFormatting.GREEN), true);
                 } else {
-                    sp.displayClientMessage(Component.literal(
-                                    "§7没有待分配的点数（打开界面放弹料 / 子弹）")
+                    sp.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.crate.no_pending")
                             .withStyle(net.minecraft.ChatFormatting.GRAY), true);
                 }
             }
@@ -488,7 +487,7 @@ public class AmmoCrateBlock extends Block implements EntityBlock {
             net.minecraftforge.network.NetworkHooks.openScreen(sp,
                     new net.minecraft.world.SimpleMenuProvider(
                             (id, inv, p) -> new AmmoCrateMenu(id, inv, crate, pos),
-                            Component.literal(crate.data().tier().displayName + "弹药箱")),
+                            net.minecraft.network.chat.Component.translatable("gui.tacz_ammodata.crate.title", crate.data().tier().displayNameComponent())),
                     buf -> {
                         buf.writeBlockPos(pos);
                         buf.writeVarInt(crate.data().tier().ordinal());

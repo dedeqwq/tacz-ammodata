@@ -19,7 +19,7 @@ import java.util.List;
 /**
  * <b>单类型创造弹药盒</b> —— 消耗品，解锁**一整个类别**。
  *
- * <h2>⚠️「类型」= 7 大类，不是口径</h2>
+ * <h2>⚠️「类型」= 8 大类，不是口径</h2>
  * 2026-11-20 主人澄清：这里解锁的是我们自己的 {@link AmmoCategory}
  * （手枪 / 冲锋 / 霰弹 / 步枪 / 狙击 / 机枪 / 火箭），
  * <b>不是</b> TaCZ 的口径（{@code tacz:9mm} 这种）。
@@ -62,6 +62,37 @@ public class CreativeAmmoBoxItem extends Item {
             return InteractionResultHolder.fail(box);
         }
 
+        // ===== 特殊枪：解锁「特殊枪这一类」（主人 2026-12-19 定）=====
+        // 特殊枪（能量枪、登记过特殊口径的枪）不归 8 大类，走的是特殊池。
+        // 以前对着它用，盒子被消耗、却只解锁它名义上所属的那一类，特殊枪自己并不无限 —— 等于白扔一个盒子。
+        if (SpecialPool.handles(gun)) {
+            Component specialName = Component.translatable("category.tacz_ammodata.special");
+            if (CreativeAmmoData.isSpecialClassInfinite(sp)) {
+                sp.displayClientMessage(Component.translatable(
+                        // 2026-12-19 修：lang 里的 § 颜色码够不着占位符，名字的颜色单独给（已无限 = 青色）
+                        "message.tacz_ammodata.creative.already", GunHelper.colored(ChatFormatting.AQUA, specialName))
+                        .withStyle(ChatFormatting.GRAY), true);
+                return InteractionResultHolder.fail(box);
+            }
+            CreativeAmmoData.grantSpecialClassInfinite(sp);
+            sp.displayClientMessage(Component.translatable(
+                        "message.tacz_ammodata.creative.category_unlocked", GunHelper.colored(ChatFormatting.WHITE, specialName))
+                    .withStyle(ChatFormatting.LIGHT_PURPLE), true);
+
+            if (!sp.isCreative()) {
+                box.shrink(1);
+            }
+            // 特殊池拉满，玩家马上能感受到
+            SpecialPool.set(sp, SpecialPool.capacity());
+            ReloadHandler.syncGunsToTable(sp);
+            AmmoNetwork.syncAll(sp);
+            if (Config.logReload) {
+                TaczAmmoData.LOGGER.info("[弹药数据] {} 用单类型创造盒解锁了「特殊枪这一类」（拿着 {}）",
+                        sp.getName().getString(), gunApi.getGunId(gun));
+            }
+            return InteractionResultHolder.success(box);
+        }
+
         // ===== 取出这把枪所属的类别 =====
         AmmoCategory cat = AmmoCategory.ofGun(gun);
         if (cat == null) {
@@ -73,7 +104,7 @@ public class CreativeAmmoBoxItem extends Item {
         // ===== 已解锁就不消耗 =====
         if (CreativeAmmoData.isCategoryInfinite(sp, cat)) {
             sp.displayClientMessage(Component.translatable(
-                    "message.tacz_ammodata.creative.already", cat.displayName)
+                        "message.tacz_ammodata.creative.already", GunHelper.colored(ChatFormatting.AQUA, cat.displayName))
                     .withStyle(ChatFormatting.GRAY), true);
             return InteractionResultHolder.fail(box);
         }
@@ -82,7 +113,7 @@ public class CreativeAmmoBoxItem extends Item {
         CreativeAmmoData.grantCategoryInfinite(sp, cat);
 
         sp.displayClientMessage(Component.translatable(
-                "message.tacz_ammodata.creative.category_unlocked", cat.displayName)
+                "message.tacz_ammodata.creative.category_unlocked", GunHelper.colored(ChatFormatting.WHITE, cat.displayName))
                 .withStyle(ChatFormatting.LIGHT_PURPLE), true);
 
         if (!sp.isCreative()) {
@@ -93,9 +124,7 @@ public class CreativeAmmoBoxItem extends Item {
         AmmoDataStore.set(sp, cat, AmmoDataStore.capacity(sp, cat));
         AmmoNetwork.syncAll(sp);
 
-        // ⚠️ 2026-12-08：单类型盒解放的是 7 类里的一类，**对特殊枪无效**。
-        //   这里不改特殊池 —— 特殊枪不属于任何一类，用单类型盒解放它没有语义。
-        //   想让能量枪无限，请用全类型盒或单枪盒。
+        // 特殊枪在方法开头就分流去解锁「特殊枪这一类」了（2026-12-19），走到这里的都是 8 大类的枪。
 
         return InteractionResultHolder.success(box);
     }

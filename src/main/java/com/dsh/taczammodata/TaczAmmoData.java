@@ -182,8 +182,8 @@ public class TaczAmmoData {
     // ===== 创造弹药盒（2026-11-20）=====
     //
     // 单枪  ：消耗品，解锁副手这一把枪（换同口径的另一把不生效）
-    // 单口径：消耗品，解锁整个口径
-    // 全类型：放背包里就生效，所有口径无限（不消耗、不存盘）
+    // 单类型：消耗品，解锁整个弹药类别（8 大类之一，不是口径 —— 2026-11-20 主人澄清）
+    // 全类型：放背包里就生效，所有弹药无限（不消耗、不存盘）
 
     public static final RegistryObject<Item> CREATIVE_AMMO_BOX_GUN = ITEMS.register("creative_ammo_box_gun",
             () -> new CreativeAmmoBoxGunItem(new Item.Properties()));
@@ -301,7 +301,7 @@ public class TaczAmmoData {
     }
 
     /** 构建标记：每次重打包手动改一下，启动日志里一眼能看出加载的是哪一版 */
-    public static final String BUILD_STAMP = "1.1.2-beta / 创造台全民化+殉爆开关 / 2026-12-10";
+    public static final String BUILD_STAMP = "1.2.0-beta / 3新枪包+附属mod36条+平衡调权+推送前修bug+删forceAmmoMode+修殉爆 / 2026-12-26 r25";
 
     private void commonSetup(final FMLCommonSetupEvent event) {
         LOGGER.info("[构建标记] {}", BUILD_STAMP);
@@ -310,7 +310,7 @@ public class TaczAmmoData {
             AmmoNetwork.register();
         });
         // 打完日志顺便自查一遍容量表，方便排查
-        LOGGER.info("[TaCZ 弹药数据] 就绪。7 类弹药表容量：");
+        LOGGER.info("[TaCZ 弹药数据] 就绪。8 类弹药表容量：");
         for (AmmoCategory c : AmmoCategory.values()) {
             LOGGER.info("  {} ({}) 基础 {} → 铁 {} → 金 {} → 钻石 {} → 下界合金 {}",
                     c.displayName, c.key(),

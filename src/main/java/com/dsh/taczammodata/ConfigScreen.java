@@ -16,7 +16,7 @@ import net.minecraftforge.api.distmarker.OnlyIn;
  * 没装 Cloth Config 的玩家，类加载器根本不会碰它 → 不会 NoClassDefFoundError。
  *
  * ===== 配置项分两块 =====
- *  ① 弹药容量表：7 类 × 5 级，共 35 个整数
+ *  ① 弹药容量表：8 类 × 6 档，共 48 个整数
  *  ② 行为开关：HUD / 应急包 / 日志等
  */
 @OnlyIn(Dist.CLIENT)
@@ -45,58 +45,25 @@ public final class ConfigScreen {
         ConfigEntryBuilder eb = builder.entryBuilder();
 
         // ==================== 弹药容量表 ====================
+        // 2026-12-26 修：输入框和默认值都改用**没乘 capacityMultiplier 的原始值**。
+        //   以前填的是 baseCapacity(c) 那组（已乘倍率），保存时原样写回配置，
+        //   倍率不是 1 的话每点一次保存容量就再乘一遍；默认值也写死成旧的 30/45/60…，和配置对不上。
+        String[] tierLabels = {"基础容量", "铜（×1.5）", "铁（×2）", "金（×4）", "钻石（×8）", "下界合金（×16）"};
         for (AmmoCategory c : AmmoCategory.values()) {
             ConfigCategory cat = builder.getOrCreateCategory(
                     Component.literal(c.displayName + " (" + c.key() + ")"));
 
-            cat.addEntry(eb.startIntField(
-                            Component.literal("基础容量"),
-                            Config.baseCapacity(c))
-                    .setDefaultValue(30)
-                    .setMin(1).setMax(1_000_000)
-                    .setTooltip(Component.literal("出生自带 / 该等级的上限"))
-                    .setSaveConsumer(v -> setCap(c, 0, v))
-                    .build());
-
-            cat.addEntry(eb.startIntField(
-                            Component.literal("铜（×1.5）"),
-                            Config.copperCapacity(c))
-                    .setDefaultValue(45)
-                    .setMin(1).setMax(1_000_000)
-                    .setSaveConsumer(v -> setCap(c, 1, v))
-                    .build());
-
-            cat.addEntry(eb.startIntField(
-                            Component.literal("铁（×2）"),
-                            Config.ironCapacity(c))
-                    .setDefaultValue(60)
-                    .setMin(1).setMax(1_000_000)
-                    .setSaveConsumer(v -> setCap(c, 2, v))
-                    .build());
-
-            cat.addEntry(eb.startIntField(
-                            Component.literal("金（×4）"),
-                            Config.goldCapacity(c))
-                    .setDefaultValue(120)
-                    .setMin(1).setMax(1_000_000)
-                    .setSaveConsumer(v -> setCap(c, 3, v))
-                    .build());
-
-            cat.addEntry(eb.startIntField(
-                            Component.literal("钻石（×8）"),
-                            Config.diamondCapacity(c))
-                    .setDefaultValue(240)
-                    .setMin(1).setMax(1_000_000)
-                    .setSaveConsumer(v -> setCap(c, 4, v))
-                    .build());
-
-            cat.addEntry(eb.startIntField(
-                            Component.literal("下界合金（×16）"),
-                            Config.netheriteCapacity(c))
-                    .setDefaultValue(480)
-                    .setMin(1).setMax(1_000_000)
-                    .setSaveConsumer(v -> setCap(c, 5, v))
-                    .build());
+            for (int tier = 0; tier <= 5; tier++) {
+                final int t = tier;
+                var field = eb.startIntField(Component.literal(tierLabels[tier]), Config.rawCapacity(c, t))
+                        .setDefaultValue(Config.defaultCapacity(c, t))
+                        .setMin(1).setMax(1_000_000)
+                        .setSaveConsumer(v -> setCap(c, t, v));
+                if (tier == 0) {
+                    field.setTooltip(Component.literal("出生自带 / 该等级的上限"));
+                }
+                cat.addEntry(field.build());
+            }
         }
 
         // ==================== 行为开关 ====================
@@ -112,8 +79,10 @@ public final class ConfigScreen {
                 .setSaveConsumer(v -> Config.showReloadMessage = v)
                 .build());
 
+        // 2026-12-26 修：下面几条的 setDefaultValue 原来是旧版式的数（37 / 3 / 10、纯黑底色…），
+        //   和配置里的出厂值（26 / 6 / 6）对不上，点「重置」会把 HUD 换成另一套样子。全部对齐配置。
         misc.addEntry(eb.startBooleanToggle(Component.literal("首次进服自动补满"), Config.autoRefillOnSpawn)
-                .setDefaultValue(true)
+                .setDefaultValue(false)
                 .setSaveConsumer(v -> Config.autoRefillOnSpawn = v)
                 .build());
 
@@ -138,7 +107,7 @@ public final class ConfigScreen {
                 .setSaveConsumer(v -> Config.hudPadding = v)
                 .build());
 
-        hud.addEntry(eb.startBooleanToggle(Component.literal("显示全部 7 类"), Config.showAllCategories)
+        hud.addEntry(eb.startBooleanToggle(Component.literal("显示全部 8 类"), Config.showAllCategories)
                 .setDefaultValue(true)
                 .setSaveConsumer(v -> Config.showAllCategories = v)
                 .build());
@@ -150,8 +119,8 @@ public final class ConfigScreen {
 
         // ===== 2026-11-21：V2 版式尺寸（全部可配，遵循「不要硬编码」原则）=====
         hud.addEntry(eb.startIntField(Component.literal("格子边长（像素）"), Config.hudCellSize)
-                .setDefaultValue(37).setMin(8).setMax(96)
-                .setTooltip(Component.literal("默认 37 = 图标 32 + 计量条 3 + 上下各 1px"),
+                .setDefaultValue(26).setMin(8).setMax(96)
+                .setTooltip(Component.literal("默认 26 = 图标 16 + 计量条 6 + 边框"),
                         Component.literal("⚠️ 这是逻辑像素，游戏还会乘 GUI Scale"),
                         Component.literal("Scale=2 时实际占 2 倍屏幕像素，觉得太大就往小调"))
                 .setSaveConsumer(v -> Config.hudCellSize = v)
@@ -170,13 +139,13 @@ public final class ConfigScreen {
                 .build());
 
         hud.addEntry(eb.startIntField(Component.literal("计量条高度（像素）"), Config.hudBarHeight)
-                .setDefaultValue(3).setMin(1).setMax(24)
+                .setDefaultValue(6).setMin(1).setMax(24)
                 .setSaveConsumer(v -> Config.hudBarHeight = v)
                 .build());
 
         hud.addEntry(eb.startIntField(Component.literal("计量条分成几格"), Config.hudBarSegments)
-                .setDefaultValue(10).setMin(1).setMax(32)
-                .setTooltip(Component.literal("10 = 一格一格分成 10 小段，剩余多少亮多少"),
+                .setDefaultValue(6).setMin(1).setMax(32)
+                .setTooltip(Component.literal("6 = 一格一格分成 6 小段，剩余多少亮多少"),
                         Component.literal("1 = 老式连续填充"))
                 .setSaveConsumer(v -> Config.hudBarSegments = v)
                 .build());
@@ -189,8 +158,8 @@ public final class ConfigScreen {
 
         hud.addEntry(eb.startBooleanToggle(Component.literal("竖排（关闭 = 横排）"), Config.hudVertical)
                 .setDefaultValue(false)
-                .setTooltip(Component.literal("false = 7 类从左到右横着排"),
-                        Component.literal("true = 7 类从上到下竖着排"))
+                .setTooltip(Component.literal("false = 8 类从左到右横着排"),
+                        Component.literal("true = 8 类从上到下竖着排"))
                 .setSaveConsumer(v -> Config.hudVertical = v)
                 .build());
 
@@ -202,7 +171,7 @@ public final class ConfigScreen {
                 .build());
 
         hud.addEntry(eb.startColorField(Component.literal("格子底色"), Config.colorCellBg)
-                .setDefaultValue(0x000000)
+                .setDefaultValue(0x8B8B8B)
                 .setSaveConsumer(v -> Config.colorCellBg = v)
                 .build());
 
@@ -212,12 +181,12 @@ public final class ConfigScreen {
                 .build());
 
         hud.addEntry(eb.startColorField(Component.literal("计量条底槽色"), Config.colorBarBg)
-                .setDefaultValue(0x222222)
+                .setDefaultValue(0x000000)
                 .setSaveConsumer(v -> Config.colorBarBg = v)
                 .build());
 
         hud.addEntry(eb.startColorField(Component.literal("计量条已空部分色"), Config.colorBarEmpty)
-                .setDefaultValue(0x404040)
+                .setDefaultValue(0x000000)
                 .setSaveConsumer(v -> Config.colorBarEmpty = v)
                 .build());
 

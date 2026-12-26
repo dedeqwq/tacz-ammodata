@@ -27,29 +27,29 @@ public class AmmoStationBlockItem extends BlockItem {
         super.appendHoverText(stack, level, tooltip, flag);
         tooltip.add(Component.translatable("tooltip.tacz_ammodata.station.3"));
         // 2026-11-09 主人要的创造专属「整活」提示
-        tooltip.add(Component.literal("§c创造专属：无限弹药 —— 殉爆威力极高")
+        tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.station.creative_only")
                 .withStyle(ChatFormatting.RED));
-        tooltip.add(Component.literal("§7补弹药推荐用「创造弹药箱（便携式）」，右键即补")
+        tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.station.prefer_portable")
                 .withStyle(ChatFormatting.GRAY));
         // 2026-12-10 主人要的：两条爆炸路径都关掉时，所有弹药箱都挂这一串提示，
         //   原来那几句「容易炸到自己的家 / 站远点」在关掉后就是假的，必须撤掉。
         if (Config.stationExplosionDisabled()) {
-            tooltip.add(Component.literal("§b爆破配置已关闭 —— 不会殉爆")
+            tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.station.blast_off")
                     .withStyle(ChatFormatting.AQUA));
-            tooltip.add(Component.literal("§7随便摆，被火烧、被炸都只是普通方块")
+            tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.station.blast_off_hint")
                     .withStyle(ChatFormatting.GRAY));
         } else if (!Config.stationDetonateChain) {
             // 默认就是这一档：只会被火烧炸，苦力怕炸不连带
-            tooltip.add(Component.literal("§e殉爆已关闭 —— 被苦力怕/爆炸波及不会连带爆炸")
+            tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.station.chain_off")
                     .withStyle(ChatFormatting.YELLOW));
-            tooltip.add(Component.literal("§7但摆着被火烧、被岩浆烤还是会炸，注意清火源")
+            tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.station.chain_off_hint")
                     .withStyle(ChatFormatting.GRAY));
         } else {
-            tooltip.add(Component.literal("§c不推荐把创造弹药箱摆着用，容易炸到自己的家")
+            tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.station.not_recommended")
                     .withStyle(ChatFormatting.RED));
-            tooltip.add(Component.literal("§c§m我偏要看看它炸起来是什么样")
+            tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.station.stubborn_1")
                     .withStyle(ChatFormatting.RED));
-            tooltip.add(Component.literal("§c§m    行，那就放下去，站远点")
+            tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.station.stubborn_2")
                     .withStyle(ChatFormatting.RED));
         }
     }

@@ -9,11 +9,11 @@ import java.util.Map;
 /**
  * 弹药容量表存储层。
  *
- * 从原来「按口径存一个数字」改成「**按 7 大类存当前量 + 该类的等级**」：
+ * 从原来「按口径存一个数字」改成「**按 8 大类存当前量 + 该类的等级**」：
  *
  *   TaczAmmoData
  *     ├─ Amount: { pistol: 30, rifle: 90, ... }   ← 当前有多少**点**（不是发！）
- *     └─ Tier:   { pistol: 1,  rifle: 0,  ... }   ← 该类的弹药袋等级（0基础~4下界合金）
+ *     └─ Tier:   { pistol: 1,  rifle: 0,  ... }   ← 该类的弹药袋等级（0基础~5下界合金）
  *
  * ⚠️ 2026-11-08 起 Amount 的单位是「点」，实际发数 = 点数 ÷ 口径权重。
  *    换算只许走 {@link AmmoWeights#rounds(int, int)} / {@link AmmoWeights#points(int, int)}，
@@ -29,6 +29,9 @@ public final class AmmoDataStore {
     private static final String TIER_KEY = "Tier";
     /** 等级索引版本：2 = 已插入铜级（2026-11-14） */
     private static final String TIER_VERSION_KEY = "TierVersion";
+    /** 类别清单版本：8 = 已补过「射手步枪」（2026-12-19）。以后再加类别就在这里升版 */
+    private static final String CATEGORY_VERSION_KEY = "CategoryVersion";
+    private static final int CATEGORY_VERSION = 8;
 
     private AmmoDataStore() {
     }
@@ -243,6 +246,43 @@ public final class AmmoDataStore {
             }
         }
         r.putInt(TIER_VERSION_KEY, 2);
+    }
+
+    /**
+     * 老档补新类别（2026-12-19 加「射手步枪」时用；主人定：等级从基础起步、弹药给满基础容量）。
+     *
+     * <p>只给**已经有数量表**的玩家补。刚死过、数量被清零的玩家（身上只剩等级表）
+     * 和新玩家都没有数量表，不能当成「缺一类」来送弹药，否则死一次重进就白拿一匣。
+     * 已经有账的类别一个数都不动；补过一次记版本号，不会重复送。
+     *
+     * @return 这次补了几个类别
+     */
+    public static int migrateCategoriesIfNeeded(Player player) {
+        CompoundTag r = root(player);
+        if (r.getInt(CATEGORY_VERSION_KEY) >= CATEGORY_VERSION) {
+            return 0;
+        }
+        int n = 0;
+        if (r.contains(AMOUNT_KEY)) {
+            CompoundTag tiers = tierMap(player, true);
+            CompoundTag amounts = amountMap(player, true);
+            for (AmmoCategory c : AmmoCategory.values()) {
+                if (amounts.contains(c.key())) {
+                    continue;
+                }
+                if (!tiers.contains(c.key())) {
+                    tiers.putInt(c.key(), 0);
+                }
+                amounts.putInt(c.key(), Config.baseCapacity(c));
+                n++;
+            }
+        }
+        r.putInt(CATEGORY_VERSION_KEY, CATEGORY_VERSION);
+        if (n > 0) {
+            TaczAmmoData.LOGGER.info("[弹药数据] 给玩家 {} 补了 {} 个新弹药类别（基础级 + 满基础容量）",
+                    player.getName().getString(), n);
+        }
+        return n;
     }
 
     /**

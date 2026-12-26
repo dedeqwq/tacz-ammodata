@@ -238,6 +238,11 @@ public final class ReloadHandler {
         if (isEnergyGun(gun)) {
             return;
         }
+        // 2026-12-26 修：special_pool.json / special_guns.json 里登记的非能量枪（换弹扣特殊池）
+        //   以前会落到下面按 8 类再扣一次 —— 背包直读的枪开火时双扣。
+        if (SpecialPool.handles(gun)) {
+            return;
+        }
         AmmoCategory cat = AmmoCategory.ofGun(gun);
         if (cat == null || player.isCreative()) {
             return;
@@ -340,7 +345,7 @@ public final class ReloadHandler {
         //   原来是先算 cat、cat == null 就 return，结果：
         //     · 能量枪的口径（电池/纳米/核心）大多**不归任何一类** → cat == null → 直接 return
         //     · 特殊池代码永远走不到，玩家看到的就是「完全没生效」
-        //   现在先判特殊池，再判 7 类。
+        //   现在先判特殊池，再判 8 类。
         if (isEnergyGunFor(gun, player)) {
             tickEnergyGun(player, gun, slot, gunApi);
             return;
@@ -552,8 +557,11 @@ public final class ReloadHandler {
 
         ResourceLocation ammoId = ammoIdOf(gun);
         boolean nano = EnergyStore.isNanoAmmo(ammoId);
-        boolean usable = EnergyStore.isUnlocked(player)
-                && (!nano || EnergyStore.isNanoUnlocked(player));
+        // 2026-12-19：创造解锁（全类型盒 / 单枪盒 / 特殊枪这一类）→ 这把枪怎么打都免费。
+        //   以前创造解锁只管特殊池那条路：没电时免费、有电时照常扣电，一换环境消耗就变。
+        boolean creativeInfinite = SpecialPool.isInfinite(player, gun);
+        boolean usable = creativeInfinite || (EnergyStore.isUnlocked(player)
+                && (!nano || EnergyStore.isNanoUnlocked(player)));
 
         // ⚠️ 2026-11-16（扫完全部 157 把枪之后补）：`inventory` 类型的能量枪
         //   （s10dmd / s10dmd_ff 用 trisdyna:emx_s10，tb23 用 sfms:arrow117）
@@ -586,8 +594,8 @@ public final class ReloadHandler {
         // 2026-12-09 修：枪包里 reload.infinite=true 的枪（例：nmw3:stormender），
         // TaCZ 原生换弹**不消耗任何东西**。这条路径以前完全不看这个 flag，
         // 结果「无限换弹的充能炮」走能量侧反而被扣满一匣的钱 —— 比不免还惨。
-        // 现在跟 7 类路径（:461 freeReload）对齐：infinite 就是不收钱。
-        boolean freeReload = isInfiniteReload(gun);
+        // 现在跟 8 类路径（:461 freeReload）对齐：infinite 就是不收钱。
+        boolean freeReload = isInfiniteReload(gun) || creativeInfinite;
         if (freeReload) {
             costPerMag = 0;
         }
@@ -617,9 +625,10 @@ public final class ReloadHandler {
 
         // 电量不够且弹匣没满 → 40 tick 提醒一次，别让玩家干按
         if (!enough && mag < magSize && player.tickCount % 40 == 0 && player instanceof ServerPlayer sp) {
-            sp.displayClientMessage(Component.literal(String.format(
-                    "§c电量不足：需要 %d RF（当前 %d）",
-                    costPerMag, EnergyStore.get(sp))), true);
+            // 2026-12-19 修：lang 里的 § 颜色码管不到占位符后面的字（每个参数、每段字面量是分开画的），
+            //   一色的提示整条颜色在这儿给，跟搬进 lang 之前一个样。
+            sp.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.reload.no_energy", costPerMag, EnergyStore.get(sp))
+                    .withStyle(net.minecraft.ChatFormatting.RED), true);
         }
 
         // 2026-11-16 修（B3）：以前每 20 tick 刷一条，手持能量枪时一直刷屏。
@@ -632,9 +641,11 @@ public final class ReloadHandler {
             if (lastPct == null || lastPct != pct) {
                 LAST_ENERGY_PCT.put(id, pct);
                 int times = costPerMag <= 0 ? 0 : EnergyStore.get(spHud) / costPerMag;
-                spHud.displayClientMessage(Component.literal(String.format(
-                        "§b电量 %d%%§7 · %d / %d RF · 还能换 %d 次",
-                        pct, EnergyStore.get(spHud), EnergyStore.capacity(spHud), times)), true);
+                // 两种颜色拆成两段（电量 % 青色、后面灰色）：%% 那个百分号也是单独一段，lang 里的码够不着
+                spHud.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.reload.energy_hud",
+                        net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.reload.energy_hud_charge", pct).withStyle(net.minecraft.ChatFormatting.AQUA),
+                        net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.reload.energy_hud_rest", EnergyStore.get(spHud), EnergyStore.capacity(spHud), times)
+                                .withStyle(net.minecraft.ChatFormatting.GRAY)), true);
             }
         }
 
@@ -663,11 +674,17 @@ public final class ReloadHandler {
             } else if (costPerMag <= 0) {
                 // 不耗电的枪（理论上不该有），给个 9999 避免除零
                 batteries = 9999L;
-            } else {
+            } else if (fuel) {
                 batteries = energy / Math.max(1, costPerMag);
+            } else {
+                // 2026-12-26 修：magazine 型（例 FMIC 的 ch_sg）TaCZ 拿 DummyAmmo 当「还能填几发」用，
+                //   以前也写「电池数」，结果电量够 2 颗电池就一次只填 2 发、备弹显示 2。
+                //   这种按发算（上面 rfPerRound 的口径），和 536~543 行的设计说明对齐。
+                batteries = energy / Math.max(1, rfPerRound);
             }
             // 一颗都换不了、但确实还有一点电 → 至少显示 1（"还能打最后一枪"）
-            if (batteries <= 0 && energy > 0) {
+            // 只给 fuel 型；magazine 型的「1 发」要真付得起 rfPerRound 才填得上，抬成 1 只会换弹失败弹红字
+            if (fuel && batteries <= 0 && energy > 0) {
                 batteries = 1;
             }
             hudAmount = (int) Math.max(0, Math.min(batteries, 9999L));
@@ -695,9 +712,10 @@ public final class ReloadHandler {
                 if (EnergyStore.consume(player, rf) || player.isCreative()) {
                     // rf == 0（枪包声明无限换弹）不刷「-0 RF」这种没意义的提示
                     if (rf > 0 && player instanceof ServerPlayer sp && Config.showReloadMessage) {
-                        sp.displayClientMessage(Component.literal(String.format(
-                                        "§b充能换弹 §f-%d RF §7（%d / %d）",
-                                        rf, EnergyStore.get(sp), EnergyStore.capacity(sp))), true);
+                        // 括号那段是灰的：§7 够不着占位符，拆成一个小组件在这儿上色
+                        sp.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.reload.reload_energy", rf,
+                                net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.reload.pool", EnergyStore.get(sp), EnergyStore.capacity(sp))
+                                        .withStyle(net.minecraft.ChatFormatting.GRAY)), true);
                     }
                     if (Config.logReload) {
                         TaczAmmoData.LOGGER.info("[弹药数据] {} 能量换弹 {} 发，消耗 {} RF，剩余 {}/{}",
@@ -707,7 +725,7 @@ public final class ReloadHandler {
                 } else {
                     gunApi.setCurrentAmmoCount(gun, last);
                     if (player instanceof ServerPlayer sp) {
-                        sp.displayClientMessage(Component.literal("§c电量不足，换弹失败")
+                        sp.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.reload.reload_failed_energy")
                                 .withStyle(net.minecraft.ChatFormatting.RED), true);
                     }
                 }
@@ -720,7 +738,7 @@ public final class ReloadHandler {
 
     // ==================== 特殊池（2026-12-08，从「无电降级池」升级）====================
     //
-    // 特殊池是一条**隐藏弹药条**：不在 AmmoCategory 那 7 类里，弹药箱界面看不到，
+    // 特殊池是一条**隐藏弹药条**：不在 AmmoCategory 那 8 类里，弹药箱界面看不到，
     // 但真实存在、真实扣点。谁吃这条池由 SpecialPool.handles() 决定：
     //   · special_pool.json 里登记过口径的枪（以后想加新特殊枪，改 json 就行）
     //   · 能量枪（fuel 换弹 / 电池口径）
@@ -760,16 +778,15 @@ public final class ReloadHandler {
         //   平时也不该主动暴露存在感，只说缺弹药就够了。
         if (!enough && mag < Math.max(1, magazineSizeFor(gun)) && player.tickCount % 40 == 0
                 && player instanceof ServerPlayer sp) {
-            sp.displayClientMessage(Component.literal(String.format(
-                    "§c弹药不足：需要 %d 点（当前 %d / %d）",
-                    cost, pool, cap)), true);
+            sp.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.reload.no_ammo", cost, pool, cap)
+                    .withStyle(net.minecraft.ChatFormatting.RED), true);
         }
 
         // HUD：显示「还能换几次」，上限显示满池能换几次
         int hudAmount;
         int hudMax;
         if (inf) {
-            // 创造盒解锁 → 照 7 类弹药表无限时的写法，HUD 拉满
+            // 创造盒解锁 → 照 8 类弹药表无限时的写法，HUD 拉满
             // 2026-12-09：不再写死 9999，统一走 tuning.infiniteHudAmount
             int hudCap = Math.max(1, Config.infiniteHudAmount);
             hudAmount = hudCap;
@@ -799,9 +816,9 @@ public final class ReloadHandler {
                 if (ok) {
                     if (!inf && !player.isCreative() && player instanceof ServerPlayer sp
                             && Config.showReloadMessage) {
-                        sp.displayClientMessage(Component.literal(String.format(
-                                "§b换弹 §f-%d 点 §7（%d / %d）",
-                                cost, SpecialPool.get(sp), cap)), true);
+                        sp.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.reload.reload", cost,
+                                net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.reload.pool", SpecialPool.get(sp), cap)
+                                        .withStyle(net.minecraft.ChatFormatting.GRAY)), true);
                     }
                     if (Config.logReload) {
                         TaczAmmoData.LOGGER.info("[弹药数据] {} 特殊枪换弹 {} 发，消耗 {} 点，剩余 {}/{} 点{}",
@@ -811,7 +828,7 @@ public final class ReloadHandler {
                 } else {
                     gunApi.setCurrentAmmoCount(gun, last);
                     if (player instanceof ServerPlayer sp) {
-                        sp.displayClientMessage(Component.literal("§c弹药不足，换弹失败")
+                        sp.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.reload.reload_failed")
                                 .withStyle(net.minecraft.ChatFormatting.RED), true);
                     }
                 }
@@ -870,21 +887,19 @@ public final class ReloadHandler {
      *
      * <p>这个版本多问一句：「这个玩家现在有办法搞到电吗？」
      * <ul>
-     *   <li>{@code energy.forceAmmoMode = true} → 一律走弹药点，不看环境</li>
      *   <li>{@code energy.autoDetect = false}   → 一律当作有电，维持旧行为</li>
      *   <li>否则 → 真去探测（{@link EnergyProbe#hasPowerEnvironment}）；
-     *       探测不到电就当普通枪，按 {@code ammo_weights.json} 扣弹药点</li>
+     *       探测不到电就返回 false，由调用方交给 {@link SpecialPool}（走特殊弹药，按那边的价目扣）</li>
      * </ul>
+     *
+     * <p>2026-12-26：原来的 {@code energy.forceAmmoMode}（第三个开关）已删 ——
+     * 12-08 能量枪统一走特殊池以后它没有任何效果，详见 {@code Config} 里的说明。
      *
      * <p>⚠️ 这个方法只在**有玩家上下文**的地方用。拿不到玩家时请退回
      * {@link #isEnergyGun(ItemStack)}，不要在这里瞎猜。
      */
     static boolean isEnergyGunFor(ItemStack gun, net.minecraft.world.entity.player.Player player) {
         if (!isEnergyGun(gun)) {
-            return false;
-        }
-        // 强制弹药模式：所有能量枪都当普通枪
-        if (Config.energyForceAmmoMode) {
             return false;
         }
         // 关掉检测：维持旧行为（永远算能量枪）
@@ -1033,9 +1048,14 @@ public final class ReloadHandler {
         int weight = AmmoWeights.ofGun(gun);
         int points = AmmoDataStore.get(player, cat);
         int cap = AmmoDataStore.capacity(player, cat);
-        return Component.literal(
-                "§e" + cat.displayName + "§f "
-                        + AmmoWeights.rounds(points, weight) + " §7/ " + AmmoWeights.rounds(cap, weight) + " 发"
-                        + " §8(" + points + "/" + cap + " 点)");
+        // 2026-12-19 修（主人发现括号一半灰一半白）：lang 里的 § 码管不到占位符里的参数，
+        //   名字（黄）、容量发数（灰）、括号整段（暗灰）在这儿自己上色；当前发数是白的基础样式。
+        //   搬进 lang 之前是一整条字符串拼的「§e名字§f 28 §7/ 100 发 §8(28/100 点)」，照那个样子还原
+        //   （拿真的 MC 类渲染对过，见明细）。
+        return net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.reload.line",
+                GunHelper.colored(net.minecraft.ChatFormatting.YELLOW, cat.displayNameComponent()),
+                AmmoWeights.rounds(points, weight), GunHelper.colored(net.minecraft.ChatFormatting.GRAY, AmmoWeights.rounds(cap, weight)),
+                net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.reload.line_points", points, cap)
+                        .withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
     }
 }

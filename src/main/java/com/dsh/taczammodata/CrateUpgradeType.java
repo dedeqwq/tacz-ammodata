@@ -19,6 +19,16 @@ public enum CrateUpgradeType {
     /** 快速制作：制作时间减半 */
     SPEED("快速制作", 1, "制作时间 -50%");
 
+    /** 给玩家看的升级线名（走 lang：upgrade.tacz_ammodata.<名>） */
+    public net.minecraft.network.chat.MutableComponent displayNameComponent() {
+        return net.minecraft.network.chat.Component.translatable("upgrade.tacz_ammodata." + name().toLowerCase(java.util.Locale.ROOT));
+    }
+
+    /** 给玩家看的效果说明（走 lang：upgrade.tacz_ammodata.<名>.effect） */
+    public net.minecraft.network.chat.MutableComponent effectTextComponent() {
+        return net.minecraft.network.chat.Component.translatable("upgrade.tacz_ammodata." + name().toLowerCase(java.util.Locale.ROOT) + ".effect");
+    }
+
     public final String displayName;
     public final int maxLevel;
     public final String effectText;

@@ -15,6 +15,7 @@ import java.util.Optional;
  *
  * TaCZ 自己在 index/guns/*.json 里给每把枪标了 type，正好就是我们要的分类：
  *   pistol / rifle / smg / sniper / mg / shotgun / rpg
+ *   dmr（射手步枪，TaCZ 1.2.0 新增；2026-12-19 起单独成一类，以前归在步枪里）
  *
  * 每一类有**独立的容量表**，升级链也各自独立
  * （主人原话：「手枪基础备弹只有 30，升级成铁的会有 60，所有的那些不同的枪是不一样的」）。
@@ -27,11 +28,21 @@ public enum AmmoCategory {
     SNIPER("sniper", "狙击弹"),
     MG("mg", "机枪弹"),
     SHOTGUN("shotgun", "霰弹"),
-    RPG("rpg", "重型武器弹");
+    RPG("rpg", "重型武器弹"),
+    // 2026-12-19 主人定：TaCZ 1.2.0 新增的「射手步枪」栏（枪的 type 是 dmr），自成一类。
+    // 放在最后，前面 7 类在 HUD / 弹药箱界面里的位置都不变。
+    // 以前认不出的 type 一律归到步枪，这几把枪吃的是步枪那份；现在自己一份，口径权重照旧。
+    // 老枪包大多没适配这个栏，目前只有 TaCZ 自带枪包、CCRP、经典重铸里有枪标成 dmr。
+    DMR("dmr", "射手步枪弹");
 
     /** TaCZ gun index 里的 type 值 */
     public final String gunType;
     /** 中文显示名 */
+    /** 给玩家看的类别名（走 lang：category.tacz_ammodata.<key()>） */
+    public net.minecraft.network.chat.MutableComponent displayNameComponent() {
+        return net.minecraft.network.chat.Component.translatable("category.tacz_ammodata." + key());
+    }
+
     public final String displayName;
 
     AmmoCategory(String gunType, String displayName) {

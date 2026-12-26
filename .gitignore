@@ -37,6 +37,8 @@ run-data/
 # IDE / 系统
 *.bak
 *.bak-*
+# 改代码前的手工备份目录（里面的 .java 没带后缀，别提交）
+backup/
 .DS_Store
 Thumbs.db
 

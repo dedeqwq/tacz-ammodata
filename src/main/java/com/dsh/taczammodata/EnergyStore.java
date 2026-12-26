@@ -14,7 +14,7 @@ import java.util.Map;
  *     ├─ Tier   ：能量挂带等级（0~4，没这个 key = 还没装挂带）
  *     └─ Energy ：当前电量（RF，上限由等级决定）
  *
- * 和 {@link AmmoDataStore}（7 类实弹）完全分开：能量枪换弹扣这里，不扣弹药表。
+ * 和 {@link AmmoDataStore}（8 类实弹）完全分开：能量枪换弹扣这里，不扣弹药表。
  */
 public final class EnergyStore {
 
@@ -356,7 +356,7 @@ public final class EnergyStore {
 
     // ==================== 能量弹药识别 ====================
 
-    /** 这种弹药是不是能量类（电池/纳米/核心）—— 是的话不吃 7 类弹药表 */
+    /** 这种弹药是不是能量类（电池/纳米/核心）—— 是的话不吃 8 类弹药表 */
     public static boolean isEnergyAmmo(ResourceLocation ammoId) {
         if (ammoId == null) {
             return false;

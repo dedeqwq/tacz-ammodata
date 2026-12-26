@@ -58,12 +58,16 @@ public class AmmoCrateBlockEntity extends BlockEntity {
         // ===== 热源检测（2026-11-16 新增：箱子也易燃易爆了，和文案对齐）=====
         be.hazardTicks++;
         if (be.hazardTicks % 20 == 0) {
-            if (HazardUtil.selfDetonateIfHeated(level, pos, be.explosionPower())) {
+            float power = be.explosionPower();
+            if (HazardUtil.selfDetonateIfHeated(level, pos, power)) {
                 return;   // 炸了就别再跑制作了
             }
-            long[] until = {be.warnCooldownUntil};
-            HazardUtil.warnNearbyHeat(level, pos, be.hazardTicks, until);
-            be.warnCooldownUntil = (int) until[0];
+            // 2026-12-14 主人定：空箱子不会炸，就别再喊「再靠近就会炸」了
+            if (power > 0.0F) {
+                long[] until = {be.warnCooldownUntil};
+                HazardUtil.warnNearbyHeat(level, pos, be.hazardTicks, until);
+                be.warnCooldownUntil = (int) until[0];
+            }
         }
 
         boolean changed = false;
@@ -84,27 +88,50 @@ public class AmmoCrateBlockEntity extends BlockEntity {
      * 和弹药台不同，箱子的「火药量」就是它存的东西：
      *   · 分类存量各占一定点数
      *   · pending（待分配点数）也算
-     *   · 两个输入槽（弹料 / 子弹）也算一点
+     *   · 两个输入槽也算燃料：弹料按每个的产出算，子弹按口径权重折算（2026-12-14 起）
      *
-     * 公式和弹药台保持一个手感：基础 4 + 存量/500，封顶读配置。
-     * 所以空箱子挨炸只是普通爆炸，塞满的箱子才是真的会炸出一片坑。
+     * 公式（2026-12-14 主人定，要跟着箱里的量动态变）：
+     *   威力 = 装满程度 × 这一档的满箱威力 × 扩容加成，封顶读配置。
+     *   · 装满程度 = 箱内点数（含两个输入槽）÷ 当前总容量
+     *   · 满箱威力：初级 4（= TNT）/ 中级 8 / 高级 16，读配置 `tuning.crateBlastFull.*`
+     *   · 扩容加成：没扩容 ×1，每升一级扩容平均加一档，下界合金 ×4（`tuning.crateBlastUpgradeFactor`）
+     *     → 高级箱满扩容后装满 = 64，只有它追得上创造弹药箱
+     *
+     * 空箱子返回 0 —— 不炸，方块也不会被删（{@link HazardUtil} 见 0 直接放手）。
+     * 以前是「基础 4 + 存量/500」：空箱也有一块 TNT 的威力，装满的箱子各档又差不了多少。
      */
     public float explosionPower() {
         // 2026-12-10：两条爆炸路径都关掉时返回 0 兜底（和弹药台同一套规矩）
         if (Config.stationExplosionDisabled()) {
             return 0.0F;
         }
-        int points = data.totalPoints() + cooking.pending();
-        // 输入槽里还有货，多少也算点燃料
+        // 箱内一共值多少点：已存的 + 两个输入槽里还没转化的
+        int inside = data.totalPoints() + cooking.pending();
         if (!cooking.fuel().isEmpty()) {
-            points += cooking.fuel().getCount() * Config.cratePointsPerMaterial;
+            inside += cooking.fuel().getCount() * Config.cratePointsPerMaterial;
         }
-        if (!cooking.ammoInput().isEmpty()) {
-            points += cooking.ammoInput().getCount() * 4;
+        // 2026-12-14 主人定：子弹按这槽实际能转出的点数算（口径权重），不再一律每发 4 点
+        inside += cooking.ammoInputPoints();
+
+        // 2026-12-14 主人定：空箱子不炸
+        int capacity = data.genericCapacity();
+        if (inside <= 0 || capacity <= 0) {
+            return 0.0F;
         }
+        float fill = Math.min(1.0F, inside / (float) capacity);
+
+        float fullPower = switch (data.tier()) {
+            case BASIC -> (float) Config.crateBlastFullBasic;
+            case INTERMEDIATE -> (float) Config.crateBlastFullIntermediate;
+            case ADVANCED -> (float) Config.crateBlastFullAdvanced;
+        };
+        int maxLevel = Math.max(1, CrateUpgradeType.CAPACITY.maxLevel);
+        int level = Math.min(maxLevel, data.upgradeLevel());
+        float factor = 1.0F + ((float) Config.crateBlastUpgradeFactor - 1.0F) * level / maxLevel;
+
         // 2026-12-10：跟弹药台统一封顶到 64（主人定的一版上限）
-        float cap = (float) Math.max(4, Math.min(64, Config.explosionPowerCap));
-        return Math.min(cap, 4.0F + points / 500.0F);
+        float cap = (float) Math.min(64, Config.explosionPowerCap);
+        return Math.max(0.0F, Math.min(cap, fill * fullPower * factor));
     }
 
     /**

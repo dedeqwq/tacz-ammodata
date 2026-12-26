@@ -59,7 +59,7 @@ public class CreativeAmmoBoxGunItem extends Item {
         // 已经解锁过这一把 → 不消耗
         if (CreativeAmmoData.isGunInfinite(sp, gunId)) {
             sp.displayClientMessage(Component.translatable(
-                    "message.tacz_ammodata.creative.already", gunId)
+                    "message.tacz_ammodata.creative.already", GunHelper.colored(ChatFormatting.AQUA, GunHelper.gunNameComponent(gunId)))
                     .withStyle(ChatFormatting.GRAY), true);
             return InteractionResultHolder.fail(box);
         }
@@ -67,7 +67,7 @@ public class CreativeAmmoBoxGunItem extends Item {
         CreativeAmmoData.grantGunInfinite(sp, gunId);
 
         sp.displayClientMessage(Component.translatable(
-                "message.tacz_ammodata.creative.gun_unlocked", gunId)
+                "message.tacz_ammodata.creative.gun_unlocked", GunHelper.colored(ChatFormatting.WHITE, GunHelper.gunNameComponent(gunId)))
                 .withStyle(ChatFormatting.LIGHT_PURPLE), true);
 
         if (!sp.isCreative()) {
@@ -80,7 +80,7 @@ public class CreativeAmmoBoxGunItem extends Item {
             AmmoDataStore.set(sp, cat, AmmoDataStore.capacity(sp, cat));
             AmmoNetwork.syncAll(sp);
         }
-        // ⚠️ 2026-12-08 补：特殊枪（能量枪 / 登记过的特殊口径）不吃 7 类表，
+        // ⚠️ 2026-12-08 补：特殊枪（能量枪 / 登记过的特殊口径）不吃 8 类表，
         //   上面那段对它无效（cat 可能为 null）。这把枪要是吃特殊池，就直接把池拉满。
         if (SpecialPool.handles(gun)) {
             SpecialPool.set(sp, SpecialPool.capacity());

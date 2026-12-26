@@ -82,6 +82,11 @@ public final class HazardUtil {
         if (!Config.stationDetonateHeat) {
             return false;
         }
+        // 2026-12-14 主人定：威力不大于 0 就不炸（空弹药箱走这条）。
+        //   以前不查：威力 0 也会先把方块删掉再「引爆」，空箱子挨着火就凭空消失
+        if (power <= 0.0F) {
+            return false;
+        }
         int radius = Math.max(0, Config.hazardDetonateRadius);
         if (radius <= 0 || !hasHeat(level, pos, radius)) {
             return false;
@@ -125,30 +130,33 @@ public final class HazardUtil {
                 net.minecraft.server.level.ServerPlayer.class,
                 new net.minecraft.world.phys.AABB(pos).inflate(notify));
         // 2026-12-10：警告文案跟着热源自爆开关走（殉爆默认关，但那不归这条警告管）
-        String msg = Config.stationDetonateHeat
-                ? "§c附近有火焰或岩浆！再靠近就会炸，快清掉热源"
-                : "§e附近有火焰或岩浆（爆破配置已关闭，不会炸）";
+        net.minecraft.network.chat.MutableComponent msg = Config.stationDetonateHeat ? net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.hazard.near") : net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.hazard.near_safe");
         for (var sp : players) {
-            sp.displayClientMessage(net.minecraft.network.chat.Component.literal(msg), true);
+            sp.displayClientMessage(msg, true);
         }
     }
 
     /**
      * 被别的爆炸波及 → 延时一 tick 二次爆炸（殉爆）。
      *
-     * 为什么延迟：本方法是从 {@code Block#wasExploded} 调过来的，
-     * 那是在 Explosion#finalizeExplosion 的遍历中间，
+     * 为什么延迟：本方法是在原版爆炸遍历 toBlow 的中间被调过来的，
      * 直接在调用栈里再 explode() 会嵌套 + ConcurrentModification。
      *
-     * ⚠️ 2026-11-16（崩溃修复）：延迟期间原爆炸会把方块全清掉，
-     *   所以下一 tick 去查 BlockEntity 时**不能假设它还在**，
-     *   而且绝不能读那格的 BlockState（空气没有 facing 之类的属性，会抛异常）。
-     *   这里只查 BlockEntity，null 就放弃 —— 安全第一。
+     * ⚠️ 2026-12-26 重做：延时任务里原来还有一句「方块实体不在了就放弃」——
+     *   可原爆炸本来就会把方块清掉，下一 tick 实体必然不在，于是殉爆永远不炸。
+     *   威力在方块还在时（onBlockExploded）就算好传进来了，这里不再查实体，到点直接炸。
      *
      * @param power 威力要在**方块还在的时候**算好传进来
      */
     public static void chainDetonate(Level level, BlockPos pos, float power) {
         if (level.isClientSide()) {
+            return;
+        }
+        if (!Config.hazardEnabled) {
+            return;
+        }
+        // 2026-12-14 主人定：威力不大于 0 就不殉爆（空弹药箱），同 selfDetonateIfHeated
+        if (power <= 0.0F) {
             return;
         }
         // 2026-12-10 主人定：被爆炸波及不殉爆（和弹药台同一条规矩，共用一个开关）
@@ -161,11 +169,7 @@ public final class HazardUtil {
         }
         BlockPos target = pos.immutable();
         server.execute(() -> {
-            // 这一 tick 里可能已经被原爆炸带走了；只查 BlockEntity，不碰 BlockState
-            if (level.getBlockEntity(target) == null) {
-                return;
-            }
-            // 2026-12-10 发布清理：降到 debug，不刷 latest.log
+            // 原爆炸已经把方块清掉了（本来就该这样），这里不读方块状态、不查方块实体
             TaczAmmoData.LOGGER.debug("[弹药] {} 被爆炸波及，殉爆（威力 {}）", target, power);
             level.removeBlock(target, false);
             level.explode(null,

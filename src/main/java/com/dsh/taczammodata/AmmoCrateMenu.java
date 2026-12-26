@@ -199,12 +199,14 @@ public class AmmoCrateMenu extends AbstractContainerMenu {
             //     · granted > 0        → 至少有一类没满（才有位置发放）
             //     · allCategoriesFull  → 所有类都满
             //   所以 fillSpecialPool 从来没被执行过 —— 特殊池等于死代码。
-            //   主人的场景（7 类吃饱、池打空、点全部补满）正好被卡死在这。
+            //   主人的场景（8 类吃饱、池打空、点全部补满）正好被卡死在这。
             //
-            //   现在：先 grantAll 把 7 类喂饱，只要 7 类全满就无条件补特殊池；
+            //   现在：先 grantAll 把 8 类喂饱，只要 8 类全满就无条件补特殊池；
             //   finish() 无论有没有发放都跑，保证客户端 HUD 跟着刷新。
             int granted = grantAll(player);
+            // 2026-12-19 主人定：特殊池只有中级、高级箱会给（见 AmmoCrateData.Tier.feedsSpecialPool）
             if (player instanceof net.minecraft.server.level.ServerPlayer sp
+                    && tier().feedsSpecialPool()
                     && allCategoriesFull(player)) {
                 fillSpecialPool(sp);
             }
@@ -278,12 +280,13 @@ public class AmmoCrateMenu extends AbstractContainerMenu {
     /**
      * 后台静默补能量枪降级池（2026-12-08）。
      *
-     * <p>⭐ 关键：**界面上一行都不加**。特殊池不是 {@link AmmoCategory} 的第 8 类，
-     * 它只在后台结算，所以弹药箱仍然只有原来 7 行，玩家看不到多出来的类型。
+     * <p>⭐ 关键：**界面上一行都不加**。特殊池不在 {@link AmmoCategory} 那几类里，
+     * 它只在后台结算，所以弹药箱界面上看不到它这一行。
      *
-     * <p>扣的是箱子里「待分配点数」（pending），跟 7 类弹药共用同一个池子，
+     * <p>扣的是箱子里「待分配点数」（pending），跟各类弹药共用同一个池子，
      * 一比一换（{@code special.crateRatio}）。触发条件很严：
-     * 必须点了「全部补满」**且**当前档允许的 7 类全都吃饱，才来拣零头。
+     * 必须点了「全部补满」**且**当前档允许的类别全都吃饱，才来拣零头；
+     * 而且只有中级、高级箱会给（2026-12-19 主人定，初级箱不管特殊池）。
      *
      * <p>已经满池就直接跳过，不会白扣。
      */

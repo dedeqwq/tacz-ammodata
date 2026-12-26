@@ -13,15 +13,19 @@ import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 
 /**
- * 调试/管理命令：/ammodata
+ * 管理/调试命令：/ammodata（改东西的子命令都要 OP 2 级）
  *
- *   /ammodata list                  —— 列出玩家 7 类弹药表的当前量/上限/等级
+ *   /ammodata list                  —— 列出玩家 8 类弹药表的当前量/上限/等级
  *   /ammodata set <类> <数>          —— 设置某一类的数量
- *   /ammodata tier <类> <0-4>        —— 设置某一类的弹药袋等级（0基础/1铁/2金/3钻石/4下界合金）
+ *   /ammodata tier <类> <0-5>        —— 设置某一类的弹药袋等级（0基础/1铜/2铁/3金/4钻石/5下界合金）
  *   /ammodata upgrade <类>           —— 升一级
  *   /ammodata fill                  —— 全部补满
  *   /ammodata held                  —— 显示当前手持枪属于哪一类
- *   /ammodata types                 —— 列出 TaCZ 认到的所有枪械分类
+ *   /ammodata weights reload|dump   —— 重载 / 打印口径权重表
+ *   /ammodata energy probe|harness <档> —— 能量探测（调试）/ 直接设挂带档位
+ *   /ammodata special fill|set <数>|cost —— 特殊池：补满 / 设点数 / 查这把枪的扣点
+ *
+ * 2026-12-26 核对：旧注释里的 /ammodata types 并不存在，已删；等级范围是 0-5（铜是 1）。
  */
 public final class AmmoCommand {
 
@@ -297,7 +301,7 @@ public final class AmmoCommand {
                             ctx.getSource().sendSuccess(() -> Component.literal(String.format(
                                     "§7按枪单独定价：§f%d §7条  §8(special_guns.json)", ng)), false);
                             ctx.getSource().sendSuccess(() -> Component.literal(
-                                    "§8这些口径按点数结算，不占那 7 类弹药表"), false);
+                                    "§8这些口径按点数结算，不占那 8 类弹药表"), false);
                             return cur;
                         })
                         .then(Commands.literal("fill").requires(src -> src.hasPermission(2))
@@ -326,7 +330,7 @@ public final class AmmoCommand {
                                     var held = p.getMainHandItem();
                                     if (!SpecialPool.handles(held)) {
                                         ctx.getSource().sendFailure(Component.literal(
-                                                "§c主手这把枪走那 7 类弹药表，不是特殊口径"));
+                                                "§c主手这把枪走那 8 类弹药表，不是特殊口径"));
                                         return 0;
                                     }
                                     var id = SpecialPool.ammoIdOf(held);

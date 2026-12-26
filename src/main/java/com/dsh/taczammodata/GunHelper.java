@@ -6,6 +6,8 @@ import com.tacz.guns.api.item.attachment.AttachmentType;
 import com.tacz.guns.resource.index.CommonGunIndex;
 import com.tacz.guns.resource.pojo.data.gun.GunData;
 import com.tacz.guns.util.AttachmentDataUtils;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -42,6 +44,40 @@ public final class GunHelper {
     public static ResourceLocation getAmmoId(ItemStack gunItem) {
         GunData data = getGunData(gunItem);
         return data == null ? null : data.getAmmoId();
+    }
+
+    /**
+     * 枪的显示名，给服务端发提示用（2026-12-19）。
+     *
+     * 枪名在客户端资源包里，服务端拿不到；但注册文件（index/guns）的 name 字段就是语言键，
+     * 两边都读得到。所以这里只包一个可翻译组件，塞进提示里让客户端按自己的语言翻。
+     * 枪包没写语言文件时，客户端显示的就是那个键本身，和 TaCZ 自己物品栏里的显示一致。
+     * 找不到这把枪的注册信息（正常不会）才退回内部编号。
+     */
+    public static MutableComponent gunNameComponent(ResourceLocation gunId) {
+        if (gunId != null) {
+            Optional<CommonGunIndex> index = TimelessAPI.getCommonGunIndex(gunId);
+            if (index.isPresent()) {
+                String key = index.get().getPojo().getName();
+                if (key != null && !key.isEmpty()) {
+                    return Component.translatable(key);
+                }
+            }
+        }
+        return Component.literal(String.valueOf(gunId));
+    }
+
+    /**
+     * 给塞进 lang 占位符的参数上色（2026-12-19 修，主人发现的「括号一半灰一半白」）。
+     *
+     * MC 的规矩：lang 里写的 § 颜色码只在同一段字面量里生效，管不到 %s 里塞进来的参数
+     * （TranslatableContents 是把每一段字面量、每个参数分别拿同一个基础样式去画的）。
+     * 所以「§b%s §7已经…」里那个名字不会变青，得在这儿单独上色。
+     * 传组件就套一层颜色（动的是副本）；传字符串 / 数字就包成字面量。
+     */
+    public static MutableComponent colored(net.minecraft.ChatFormatting color, Object text) {
+        MutableComponent component = text instanceof Component c ? c.copy() : Component.literal(String.valueOf(text));
+        return component.withStyle(color);
     }
 
     /**

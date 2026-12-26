@@ -61,9 +61,7 @@ public class AmmoMaterialItem extends Item {
         if (be instanceof AmmoStationBlockEntity station) {
             int added = station.addPoints(want);
             if (added <= 0) {
-                player.displayClientMessage(Component.literal(String.format(
-                        "§c台子满了（%d / %d 点），弹料没动",
-                        station.getPoints(), station.capacity()))
+                player.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.material.station_full", station.getPoints(), station.capacity())
                         .withStyle(ChatFormatting.RED), true);
                 return InteractionResult.SUCCESS;
             }
@@ -73,9 +71,7 @@ int used = added / pointsPerItem();
                 // 2026-11-17 修（零头白得，和 AmmoStationBlock 子弹分支同款）：
                 // addPoints 已经收下了 added，但一个弹料都扣不出来 → 必须退回，否则能刷点。
                 station.setPoints(station.getPoints() - added);
-                player.displayClientMessage(Component.literal(String.format(
-                        "§c台子快满了（%d / %d 点），一个弹料都塞不下",
-                        station.getPoints(), station.capacity()))
+                player.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.material.station_tight", station.getPoints(), station.capacity())
                         .withStyle(net.minecraft.ChatFormatting.RED), true);
                 return InteractionResult.SUCCESS;
             }
@@ -85,9 +81,9 @@ int used = added / pointsPerItem();
                 station.setPoints(station.getPoints() - (added - credited));
             }
             stack.shrink(used);
-            player.displayClientMessage(Component.literal(String.format(
-                    "§a投入 %d 个复合弹料（+%d 弹药点，台内共 %d / %d）",
-                    used, credited, station.getPoints(), station.capacity())), true);
+            // 2026-12-19 修：lang 里的 § 颜色码管不到占位符后面的字，整条的颜色在这儿给（搬进 lang 之前就是这样）
+            player.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.material.deposited", used, credited, station.getPoints(), station.capacity())
+                    .withStyle(ChatFormatting.GREEN), true);
             return InteractionResult.SUCCESS;
         }
 
@@ -99,6 +95,6 @@ int used = added / pointsPerItem();
         // 文案走 lang（2026-11-16 主人要求"改得正经一点"）：预制原料、单件打包、快速后勤
         tooltip.add(Component.translatable("tooltip.tacz_ammodata.material.desc"));
         tooltip.add(Component.translatable("tooltip.tacz_ammodata.material.usage"));
-        tooltip.add(Component.translatable("tooltip.tacz_ammodata.material.rate", pointsPerItem()));
+        tooltip.add(Component.translatable("tooltip.tacz_ammodata.material.rate", pointsPerItem()).withStyle(ChatFormatting.DARK_GRAY));
     }
 }

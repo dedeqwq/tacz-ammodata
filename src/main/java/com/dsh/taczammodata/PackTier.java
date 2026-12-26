@@ -24,26 +24,31 @@ package com.dsh.taczammodata;
  */
 public enum PackTier {
     BASIC("初级", 100, 16, 0xFFCC66, true, false, new String[]{
-            "对于大部分应急情况下，具备应急补给能力，",
-            "适配大部分枪械子弹的应急补给包",
+            "tooltip.tacz_ammodata.pack.flavor.basic.1",
+            "tooltip.tacz_ammodata.pack.flavor.basic.2",
     }),
     ADVANCED("中级", 200, 12, 0x66CCFF, false, false, new String[]{
-            "利用精致的盒子，严丝合缝的包装，每一发弹药，",
-            "且做好了非常完美的分类，",
-            "在任何应急情况下，也能快速补给自己弹药",
+            "tooltip.tacz_ammodata.pack.flavor.advanced.1",
+            "tooltip.tacz_ammodata.pack.flavor.advanced.2",
+            "tooltip.tacz_ammodata.pack.flavor.advanced.3",
     }),
     ELITE("高级", 400, 10, 0xCC66FF, false, true, new String[]{
             // 2026-11-16：角色配色 —— lin 粉 §d（原计划纯黑 §0，深色背景看不见），dede 白 §f
-            "§fdede：等等我，等等我",
-            "§dlin：你这家伙带这么一大包，什么玩意儿啊？",
-            "§fdede：子弹啊",
-            "§dlin：你带多少子弹呢？",
-            "§fdede：300 发！",
-            "§dlin：咋的，你去参加战役呀？打生化呢",
-            "§fdede：你不懂，我有火力不足恐惧症",
+            "tooltip.tacz_ammodata.pack.flavor.elite.1",
+            "tooltip.tacz_ammodata.pack.flavor.elite.2",
+            "tooltip.tacz_ammodata.pack.flavor.elite.3",
+            "tooltip.tacz_ammodata.pack.flavor.elite.4",
+            "tooltip.tacz_ammodata.pack.flavor.elite.5",
+            "tooltip.tacz_ammodata.pack.flavor.elite.6",
+            "tooltip.tacz_ammodata.pack.flavor.elite.7",
     });
 
     /** 显示名 */
+    /** 给玩家看的档位名（走 lang：pack.tacz_ammodata.<名>） */
+    public net.minecraft.network.chat.MutableComponent displayNameComponent() {
+        return net.minecraft.network.chat.Component.translatable("pack.tacz_ammodata." + name().toLowerCase(java.util.Locale.ROOT));
+    }
+
     public final String displayName;
     /** 耐久条颜色（RGB） */
     public final int barColor;

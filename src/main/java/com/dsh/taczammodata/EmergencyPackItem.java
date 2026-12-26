@@ -21,21 +21,18 @@ import java.util.Set;
 /**
  * 应急弹药补给包 —— **弹药池制**。
  *
- * ===== 规则（主人 2026-11-07 定）=====
+ * ===== 规则（主人 2026-11-07 定，2026-12-23 改为同一种点数）=====
  *
  * 一条补给包 = 一个弹药池（初级 200 / 中级 400 / 高级 800 点）。
- *  ① 按快捷栏 1→9 扫，看有哪几把枪
- *  ② 每类「缺多少补多少」，从池子扣
+ *  ① 扫整个背包 + 副手找枪（2026-12-24 起，不只快捷栏 1→9）
+ *  ② 每类缺多少弹药点补多少点，补进去多少点就从池子扣多少点（不再按发另算倍率）
  *  ③ 池子扣完 → 变成空壳（不消失，能重新灌满，2026-11-09 主人定）
- *  ④ 池子**一次性用光**：买不起整发的零头弹药点也直接记进弹药表，不留零头
- *  ⑤ 一发都没补到 → 不扣池子、不消耗
+ *  ④ 补完剩的点数留在包里，下次接着用
+ *  ⑤ 一点都没补到 → 不扣池子、不消耗
  *
  * 耐久条 = 池子余量。
  *
- * ⚠️ 2026-11-09 主人改：**弹药点制**。
- *    以前用高级枪（狙击 8 点/发）时会剩 1~4 点买不起一发，结果留在包里白白浪费。
- *    现在剩下的零头点直接写进弹药表（表本来就按「点」存），
- *    下一次补给时这些零头会和新弹药点一起凑成整发，不再浪费。
+ * 弹药表里一发值多少点照旧由口径权重决定（AmmoWeights），补给包不重复算。
  */
 public class EmergencyPackItem extends Item {
 
@@ -184,7 +181,7 @@ public class EmergencyPackItem extends Item {
         int pool = remaining(stack);
         if (pool <= 0) {
             sp.displayClientMessage(
-                    Component.literal("§7这个是空包——拿它右键弹药箱才能灌弹")
+                    net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.pack.empty")
                             .withStyle(ChatFormatting.GRAY), true);
             return InteractionResultHolder.fail(stack);
         }
@@ -198,7 +195,7 @@ public class EmergencyPackItem extends Item {
         if (split) {
             if (sp.getInventory().getFreeSlot() < 0) {
                 sp.displayClientMessage(
-                        Component.literal("§c背包满了——先腾一个格子，补给包不能掉地上")
+                        net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.pack.inventory_full")
                                 .withStyle(ChatFormatting.RED), true);
                 return InteractionResultHolder.fail(stack);
             }
@@ -207,10 +204,9 @@ public class EmergencyPackItem extends Item {
             stack.shrink(1);
         }
 
-        int[] result = refillFromHotbar(sp, pool);
-        int used = result[0];        // 补了多少发（整发）
-        int left = result[1];        // 池子还剩多少点
-        // 池子被消耗过（整发 + 零头都算）—— 注意 used==0 也可能已经灌了零头进表
+        int[] result = refillFromInventory(sp, pool);
+        int addedPoints = result[0];   // 实际补进弹药表的点数
+        int left = result[1];          // 池子还剩多少点
         boolean consumed = left < pool;
 
         if (!consumed) {
@@ -219,7 +215,7 @@ public class EmergencyPackItem extends Item {
                 sp.getInventory().add(working);
             }
             sp.displayClientMessage(
-                    Component.literal("没有需要补充的弹药（枪都满了 / 池子不够补这类）")
+                    net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.pack.nothing_to_refill")
                             .withStyle(ChatFormatting.GRAY), true);
             player.getCooldowns().addCooldown(this, Config.emergencyCooldownTicks);
             return InteractionResultHolder.success(stack);
@@ -232,13 +228,13 @@ public class EmergencyPackItem extends Item {
                 SoundEvents.ITEM_PICKUP, SoundSource.PLAYERS, 0.8F, 1.4F);
 
         // 2026-11-16 主人定：一次补一种、不留零头 —— 补不完的点数留在包里，不灌零头
-        if (used > 0) {
+        if (addedPoints > 0) {
             sp.displayClientMessage(
-                    Component.literal("补充了 " + used + " 发（一种弹药），剩余 " + left + " 点留在包里")
+                    net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.pack.refilled", addedPoints, left)
                             .withStyle(ChatFormatting.GREEN), true);
         } else {
             sp.displayClientMessage(
-                    Component.literal("没有整发可补（枪都满了 / 池子不够补这一发）")
+                    net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.pack.no_whole_round")
                             .withStyle(ChatFormatting.YELLOW), true);
         }
 
@@ -275,15 +271,15 @@ public class EmergencyPackItem extends Item {
         if (left <= 0) {
             if (tier.vanishesWhenEmpty) {
                 sp.displayClientMessage(
-                        Component.literal("纸包用完了，已经没了")
+                        net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.pack.paper_gone")
                                 .withStyle(ChatFormatting.YELLOW), true);
             } else if (tier.refillable) {
                 sp.displayClientMessage(
-                        Component.literal("箱子空了——右键弹药台可以重新灌满")
+                        net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.pack.box_empty")
                                 .withStyle(ChatFormatting.YELLOW), true);
             } else {
                 sp.displayClientMessage(
-                        Component.literal("罐子空了，这个罐子不能复装")
+                        net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.pack.tin_empty")
                                 .withStyle(ChatFormatting.YELLOW), true);
             }
         }
@@ -291,53 +287,41 @@ public class EmergencyPackItem extends Item {
         return InteractionResultHolder.success(stack);
     }
 
-    // ==================== 核心：按快捷栏顺序补 ====================
+    // ==================== 核心：按背包里的枪补 ====================
 
     /**
-     * 从快捷栏 1→9 扫枪，缺多少补多少，直到池子耗尽。
+     * 从整个背包（含副手）扫枪，把包里的弹药点直接补进对应的弹药表，补到容量为止。
      *
-     * **按弹药价值倍率扣池子**（Config.ammoCost）：
-     *   手枪/冲锋 1 倍、步枪 2、机枪 3、霰弹 5、狙击 8、火箭 20。
-     *
-     * ⚠️ 2026-11-09 主人改（弹药点制）：**池子剩下的零头不再留在包里**。
-     *
-     *   以前：狙击 8 点/发，池子剩 3 点 → 买不起一发 → 3 点留在包里，
-     *         下次再补时又单独算一遍，跟新的弹药点对不上，看着像「越用越少」。
-     *   现在：补完之后，剩下的零头点**直接写进最后一个还得补的表**
-     *         （表本身就是按「点」存的，AmmoDataStore.add 收任意点数），
-     *         包一次性清零。这样「一包弹药点 = 一次性全部灌进表里」，
-     *         表里的点数由玩家自己的枪按权重去花，不再有零头卡在包里。
-     *
-     *         ⚠️ 这么做会不会超过容量？不会 —— AmmoDataStore.set 会自动夹到上限。
-     *         如果所有表都满了，那零头确实无处可去，才真正留下（此时 budget 归零无所谓，
-     *         因为主人要的是「别在包里留零头」，表满了本来就没救）。
+     * 2026-12-23（主人定）：补给包的池子和弹药表是同一种「弹药点」。
+     *   - 不再按「发」另算类别倍率（Config.ammoCost 已删）：每类缺多少点就补多少点，
+     *     补进去多少点，池子扣多少点。
+     *   - 一发换弹扣多少点，照旧由口径权重决定（AmmoWeights），这里不重复算。
+     *   - 补完剩的点数留在包里，下次接着用。
+     *   - 2026-12-24：不再只看快捷栏 1→9，收进背包的枪也算（丢到地上的不算）。
      *
      * @param budget 池子剩余点数
-     * @return int[]{ 补了多少发, 池子还剩多少 }
+     * @return int[]{ 实际补进弹药表的点数, 池子还剩多少 }
      */
-    private static int[] refillFromHotbar(ServerPlayer player, int budget) {
-        int totalRounds = 0;
-        AmmoCategory lastFilled = null;
+    private static int[] refillFromInventory(ServerPlayer player, int budget) {
+        int addedPoints = 0;
         Set<AmmoCategory> done = EnumSet.noneOf(AmmoCategory.class);
 
         // 2026-11-16（主人定）：模式体系整体删除（ALL / HELD / DEPLOY），
-        //   现在只有唯一一种行为 = 原来的 ALL：
-        //     扫快捷栏 1→9 + 副手，每类各补一次，缺多少补多少。
+        //   现在只有唯一一种行为 = 扫背包里的枪（含副手），每类各补一次，缺多少补多少。
         //
         // 为什么删：
         //   · HELD 用包时手上必然是包，「只补手持那把枪」永远找不到枪（曾经死锁）
         //   · DEPLOY 要先把包放地上、再拿枪右键，操作绕
         //   · 只剩一种行为，就不会有"模式配错导致补不出去"的坑
 
-        // 2026-11-16（补全双持）：快捷栏 1→9 之后再加副手槽（40），
-        // 否则副手那把枪永远补不到 —— 主手轮得到、副手轮不到。
-        for (int idx = 0; idx < 10 && budget > 0; idx++) {
-            int slot = idx < 9 ? idx : 40;
-            ItemStack gun = idx < 9 ? player.getInventory().getItem(slot) : player.getOffhandItem();
+        // 2026-12-24（主人定）：扫整个背包，不只快捷栏 1→9。收进背包的枪也要能补到；
+        //   丢到地上的不算。getContainerSize() 包含物品栏 36 格 + 盔甲 4 格 + 副手 1 格。
+        for (int idx = 0; idx < player.getInventory().getContainerSize() && budget > 0; idx++) {
+            ItemStack gun = player.getInventory().getItem(idx);
             if (gun.isEmpty()) {
                 continue;
             }
-            // 特殊枪（能量枪 + special_pool.json 登记过的）不吃 7 类弹药表，
+            // 特殊枪（能量枪 + special_pool.json 登记过的）不吃 8 类弹药表，
             // 补给包补的是**特殊池**（隐藏弹药条），不是弹药表
             if (SpecialPool.handles(gun)) {
                 int fbNeed = SpecialPool.lack(player);
@@ -346,6 +330,7 @@ public class EmergencyPackItem extends Item {
                     if (give > 0) {
                         SpecialPool.add(player, give);
                         budget -= give;
+                        addedPoints += give;
                     }
                 }
                 continue;
@@ -359,32 +344,18 @@ public class EmergencyPackItem extends Item {
             }
             int cap = AmmoDataStore.capacity(player, cat);
             int cur = AmmoDataStore.get(player, cat);
-            // 表里是「点」，先换成这把枪还能吃几发
-            int weight = AmmoWeights.ofGun(gun);
-            int lack = AmmoWeights.rounds(cap - cur, weight);
-            if (lack <= 0) {
+            int need = cap - cur;              // 这一类还差多少点
+            if (need <= 0) {
                 continue;
             }
-
-            int cost = Math.max(1, Config.ammoCost(cat));
-            int affordable = budget / cost;
-            if (affordable <= 0) {
-                // 买不起整发，但这一类还缺——先记下，等零头统一处理
-                if (lastFilled == null) {
-                    lastFilled = cat;
-                }
-                continue;
-            }
-            int give = Math.min(lack, affordable);
-            int addedPoints = AmmoDataStore.add(player, cat, AmmoWeights.points(give, weight));
-            int added = AmmoWeights.rounds(addedPoints, weight);
-            budget -= added * cost;
-            totalRounds += added;
-            lastFilled = cat;
+            int give = Math.min(need, budget);   // 池子和表用同一种点，缺多少给多少
+            int added = AmmoDataStore.add(player, cat, give);
+            budget -= added;
+            addedPoints += added;
         }
 
-        // 2026-11-16 主人定：不留零头 —— 补不完的点数留在包里，下次接着用
-        return new int[]{totalRounds, budget};
+        // 补不完的点数留在包里，下次接着用
+        return new int[]{addedPoints, budget};
     }
 
     // ==================== 显示：耐久条 = 池子 ====================
@@ -413,30 +384,30 @@ public class EmergencyPackItem extends Item {
         int cap = tier.capacity();
         int left = remaining(stack);
 
-        tooltip.add(Component.literal(tier.displayName + "弹药补给包")
+        tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.pack.title", tier.displayNameComponent())
                 .withStyle(ChatFormatting.AQUA));
-        tooltip.add(Component.literal("剩余 " + left + " / " + cap + " 弹药点")
+        tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.pack.remaining", left, cap)
                 .withStyle(ChatFormatting.GREEN));
-        tooltip.add(Component.literal("右键：一次补充一种弹药（按 1→9 号位找第一把没满的枪）")
+        tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.pack.how_to_use")
                 .withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.literal("补不完的零头留在包里，下次接着用")
+        tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.pack.leftover")
                 .withStyle(ChatFormatting.GRAY));
         // 三档各自的使用规则（2026-11-09 主人定）
         if (tier.vanishesWhenEmpty) {
-            tooltip.add(Component.literal("一次性：用完直接消失")
+            tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.pack.single_use")
                     .withStyle(ChatFormatting.DARK_GRAY));
         } else if (tier.refillable) {
-            tooltip.add(Component.literal("用完留着空箱，随时可以重新灌满")
+            tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.pack.reusable_box")
                     .withStyle(ChatFormatting.DARK_GRAY));
         } else if (left > 0) {
-            tooltip.add(Component.literal("必须把里面的弹药完全用完，才能重新封装")
+            tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.pack.must_empty")
                     .withStyle(ChatFormatting.DARK_GRAY));
         } else {
-            tooltip.add(Component.literal("空罐：右键弹药台可以重新灌满")
+            tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.pack.empty_tin")
                     .withStyle(ChatFormatting.DARK_GRAY));
         }
         for (String line : tier.flavor) {
-            tooltip.add(Component.literal(line).withStyle(ChatFormatting.WHITE));
+            tooltip.add(Component.translatable(line).withStyle(ChatFormatting.WHITE));
         }
     }
 

@@ -17,13 +17,14 @@ import java.util.Set;
  *       换另一把同口径的枪不生效。</li>
  *   <li><b>单类型</b>（{@link CreativeAmmoBoxItem}）—— 消耗品。解锁**一整个类别**
  *       （{@link AmmoCategory}：手枪 / 冲锋 / 霰弹 / 步枪 / 狙击 / 机枪 / 火箭），
- *       这一类下面的所有枪、所有口径都无限。</li>
+ *       这一类下面的所有枪、所有口径都无限。
+ *       2026-12-19 起对着<b>特殊枪</b>用，解锁的是「特殊枪这一类」，不是它名义上所属的那一类。</li>
  *   <li><b>全类型</b>（{@link CreativeAmmoBoxAllItem}）—— 只要在背包里（不用手持），
- *       7 大类全部无限。</li>
+ *       8 大类全部无限。</li>
  * </ol>
  *
  * <h2>⚠️「类型」的定义（2026-11-20 主人澄清）</h2>
- * 指的是我们自己的 <b>7 大类弹药</b>（{@code AmmoCategory}），
+ * 指的是我们自己的 <b>8 大类弹药</b>（{@code AmmoCategory}），
  * <b>不是</b> TaCZ 的口径（{@code tacz:9mm} 这种）。
  * 换句话说：拿机枪去解锁"单类型"，解锁的是**整个机枪类**，
  * 之后所有机枪（不管什么口径、哪个枪包）全都无限。
@@ -35,6 +36,7 @@ import java.util.Set;
  *   Amount: { pistol: 45, ...}
  *   Infinite: { "pistol": 1, "mg": 1, ... }        ← 类别级解锁（键是 AmmoCategory.key()）
  *   InfiniteGun: { "tacz:ak47": 1, ... }           ← 单枪级解锁
+ *   InfiniteSpecial: 1b                            ← 特殊枪这一类（2026-12-19 加）
  * }
  * </pre>
  * 全类型不存盘，每次现查背包（玩家扔掉盒子立刻失效，不用额外同步）。
@@ -43,13 +45,15 @@ public final class CreativeAmmoData {
 
     private static final String INFINITE_KEY = "Infinite";
     private static final String INFINITE_GUN_KEY = "InfiniteGun";
+    /** 特殊枪这一类的解锁标记（2026-12-19），直接挂在根上，是个开关不是表 */
+    private static final String INFINITE_SPECIAL_KEY = "InfiniteSpecial";
 
     private CreativeAmmoData() {
     }
 
     // ==================== 类别级（持久化） ====================
 
-    /** 这一类弹药是不是被永久解放了 */
+    /** 这一类弹药是不是被解放了 */
     public static boolean isCategoryInfinite(Player player, AmmoCategory cat) {
         if (cat == null) {
             return false;
@@ -57,7 +61,7 @@ public final class CreativeAmmoData {
         return map(player, INFINITE_KEY, false).getBoolean(cat.key());
     }
 
-    /** 把某一类弹药标成永久无限 */
+    /** 把某一类弹药标成无限 */
     public static void grantCategoryInfinite(Player player, AmmoCategory cat) {
         if (cat == null) {
             return;
@@ -79,7 +83,7 @@ public final class CreativeAmmoData {
 
     // ==================== 单枪级（持久化） ====================
 
-    /** 这一把枪是不是被永久解放了 */
+    /** 这一把枪是不是被解放了 */
     public static boolean isGunInfinite(Player player, ResourceLocation gunId) {
         if (gunId == null) {
             return false;
@@ -87,12 +91,39 @@ public final class CreativeAmmoData {
         return map(player, INFINITE_GUN_KEY, false).getBoolean(gunId.toString());
     }
 
-    /** 把某一把枪标成永久无限 */
+    /** 把某一把枪标成无限 */
     public static void grantGunInfinite(Player player, ResourceLocation gunId) {
         if (gunId == null) {
             return;
         }
         map(player, INFINITE_GUN_KEY, true).putBoolean(gunId.toString(), true);
+    }
+
+    // ==================== 特殊枪这一类（持久化，2026-12-19）====================
+    //
+    // 主人 2026-12-19 定：单类型盒对着特殊枪用 → 解锁「特殊枪这一类」。
+    // 范围 = 特殊池管的所有枪（能量枪、登记过特殊口径的枪、按枪登记过的枪），
+    // 和 SpecialPool.handles() 完全一致，不另立规矩。
+    // 以前对着特殊枪用，盒子会被消耗、却只解锁它名义上所属的那一类，特殊枪自己并不无限。
+
+    /** 特殊枪这一类是不是被解放了 */
+    public static boolean isSpecialClassInfinite(Player player) {
+        return root(player, false).getBoolean(INFINITE_SPECIAL_KEY);
+    }
+
+    /** 把特殊枪这一类标成无限 */
+    public static void grantSpecialClassInfinite(Player player) {
+        root(player, true).putBoolean(INFINITE_SPECIAL_KEY, true);
+    }
+
+    /** 撤掉特殊枪这一类的解锁（拆卸器用）。原本就没解锁返回 false */
+    public static boolean revokeSpecialClassInfinite(Player player) {
+        CompoundTag r = root(player, false);
+        if (!r.contains(INFINITE_SPECIAL_KEY)) {
+            return false;
+        }
+        r.remove(INFINITE_SPECIAL_KEY);
+        return true;
     }
 
     // ==================== 撤销 / 查询（给命令用） ====================
@@ -122,6 +153,7 @@ public final class CreativeAmmoData {
     public static void clearAll(Player player) {
         root(player, true).put(INFINITE_KEY, new CompoundTag());
         root(player, true).put(INFINITE_GUN_KEY, new CompoundTag());
+        root(player, true).remove(INFINITE_SPECIAL_KEY);
     }
 
     // ==================== 全类型（现查背包，不持久化） ====================
@@ -163,24 +195,28 @@ public final class CreativeAmmoData {
 
     // ==================== 特殊池（2026-12-08 新增）====================
     //
-    // 特殊枪不吃 7 类弹药表，所以 isInfinite(cat, gunId) 对它们没意义
+    // 特殊枪不吃 8 类弹药表，所以 isInfinite(cat, gunId) 对它们没意义
     // （cat 可能为 null，或者判定的是「它本来就不该用的那类表」）。
     //
     // 创造盒对特殊枪的语义：
     //   · 全类型盒  → 所有特殊枪无限
     //   · 单枪盒    → 这一把特殊枪无限
-    //   · 单类型盒  → 对特殊枪无效（它解放的是 7 类里的一类，特殊枪不属任何一类）
+    //   · 单类型盒  → 2026-12-19 起解锁「特殊枪这一类」，所有特殊枪无限
+    //                 （以前是对特殊枪无效，盒子还会被白消耗掉）
     //
     // ⚠️ 2026-12-08 补：以前完全没接这条，创造盒玩家拿了能量枪照样被扣特殊池，
     //   表现就是「装了创造盒还是没子弹」。
 
     /**
-     * 这一把特殊枪的弹药是不是无限的（只按「全类型盒 / 单枪盒」判定）。
+     * 这一把特殊枪的弹药是不是无限的（按「全类型盒 / 特殊枪这一类 / 单枪盒」判定）。
      *
      * @param gunId 枪的注册名
      */
     public static boolean isSpecialInfinite(Player player, ResourceLocation gunId) {
         if (hasAllTypeBoxInInventory(player)) {
+            return true;
+        }
+        if (isSpecialClassInfinite(player)) {
             return true;
         }
         return isGunInfinite(player, gunId);
@@ -203,7 +239,8 @@ public final class CreativeAmmoData {
      */
     public static int carryUnlocks(Player from, Player to) {
         CompoundTag srcRoot = from.getPersistentData().getCompound(AmmoDataStore.ROOT_KEY);
-        if (!srcRoot.contains(INFINITE_KEY) && !srcRoot.contains(INFINITE_GUN_KEY)) {
+        if (!srcRoot.contains(INFINITE_KEY) && !srcRoot.contains(INFINITE_GUN_KEY)
+                && !srcRoot.contains(INFINITE_SPECIAL_KEY)) {
             return 0;
         }
         CompoundTag dstPersistent = to.getPersistentData();
@@ -212,6 +249,10 @@ public final class CreativeAmmoData {
         }
         CompoundTag dstRoot = dstPersistent.getCompound(AmmoDataStore.ROOT_KEY);
         int n = 0;
+        if (srcRoot.getBoolean(INFINITE_SPECIAL_KEY)) {
+            dstRoot.putBoolean(INFINITE_SPECIAL_KEY, true);
+            n++;
+        }
         if (srcRoot.contains(INFINITE_KEY)) {
             CompoundTag m = srcRoot.getCompound(INFINITE_KEY).copy();
             if (!m.isEmpty()) {

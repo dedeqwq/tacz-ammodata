@@ -33,6 +33,12 @@ import java.util.List;
  *   - 我们每 tick 把它里面的电倒进玩家的能量池（{@link EnergyStore}）
  *
  * 所以现在挂带既是「等级证书」，也是「电池」。
+ *
+ * ===== 2026-11-16 再改（主人定稿）：装上后一律消耗 =====
+ *
+ * ⚠️ 上面「物品留着」那套**已经作废**：现在五档电源装上后都和扩容包一样消耗掉，
+ * 等级记在玩家身上（消耗规则见 {@link #use}）。
+ * 拆下来由 {@link AmmoDetachItem#detachEnergy} 退回同档电源（2026-12-14 起）。
  */
 public class EnergyHarnessItem extends Item {
 
@@ -40,25 +46,25 @@ public class EnergyHarnessItem extends Item {
     private static final String[][] FLAVOR = {
             {},
             {
-                    "你找了一些铁架和大部分工具重新固定，",
-                    "并增加了一倍电容体积",
+                    "message.tacz_ammodata.harness.flavor.1.1",
+                    "message.tacz_ammodata.harness.flavor.1.2",
             },
             {
-                    "听说黄金对于导电方面有非常大的帮助，",
-                    "你重新设计了一下供电装置，将大部分功能的线缆都改成纯金线缆，",
-                    "哦，这也太奢侈了",
+                    "message.tacz_ammodata.harness.flavor.2.1",
+                    "message.tacz_ammodata.harness.flavor.2.2",
+                    "message.tacz_ammodata.harness.flavor.2.3",
             },
             {
-                    "为解决散热问题，你选择了金刚石，有着极强的散热效果还不导电，",
-                    "是极佳的绝缘材料，虽然十分贵，",
-                    "但这也能保证你的电池组可以一直稳定地工作，",
-                    "短时间再也不需要一直充电了",
+                    "message.tacz_ammodata.harness.flavor.3.1",
+                    "message.tacz_ammodata.harness.flavor.3.2",
+                    "message.tacz_ammodata.harness.flavor.3.3",
+                    "message.tacz_ammodata.harness.flavor.3.4",
             },
             {
-                    "你联系到了某些特别的人物，他们愿意以大量的下界合金锭为前提，",
-                    "向你交换一整套曾经为某个特别战舰供电的电池组，",
-                    "极其高的能量密度，使得在你这挂带里堪比无尽能源般，",
-                    "容量更是达到了不敢想象的程度",
+                    "message.tacz_ammodata.harness.flavor.4.1",
+                    "message.tacz_ammodata.harness.flavor.4.2",
+                    "message.tacz_ammodata.harness.flavor.4.3",
+                    "message.tacz_ammodata.harness.flavor.4.4",
             },
     };
 
@@ -201,16 +207,12 @@ public class EnergyHarnessItem extends Item {
 
         int cur = EnergyStore.getTier(sp);
         if (cur >= targetTier) {
-            sp.displayClientMessage(Component.literal(String.format(
-                    "身上已经是 %s级电源了，这个用不上", Config.tierName(cur)))
+            sp.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.harness.already", Config.tierNameComponent(cur))
                     .withStyle(ChatFormatting.YELLOW), true);
             return InteractionResultHolder.fail(stack);
         }
         if (cur != targetTier - 1) {
-            sp.displayClientMessage(Component.literal(String.format(
-                    "得先装 %s级电源才能用这个（当前 %s）",
-                    Config.tierName(targetTier - 1),
-                    cur < 0 ? "没装" : Config.tierName(cur) + "级"))
+            sp.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.harness.need_previous", Config.tierNameComponent(targetTier - 1), cur < 0 ? net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.harness.none") : net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.harness.level_suffix", Config.tierNameComponent(cur)))
                     .withStyle(ChatFormatting.YELLOW), true);
             return InteractionResultHolder.fail(stack);
         }
@@ -238,9 +240,7 @@ public class EnergyHarnessItem extends Item {
         level.playSound(null, sp.getX(), sp.getY(), sp.getZ(),
                 SoundEvents.ARMOR_EQUIP_CHAIN, SoundSource.PLAYERS, 0.9F, 1.1F);
 
-        sp.displayClientMessage(Component.literal(String.format(
-                "背包电源装上：%s级，电量上限 %d RF §7（等级记在身上，物品已消耗）",
-                Config.tierName(targetTier), EnergyStore.capacity(sp)))
+        sp.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.harness.installed", Config.tierNameComponent(targetTier), EnergyStore.capacity(sp))
                 .withStyle(ChatFormatting.AQUA), true);
         sp.getCooldowns().addCooldown(this, 10);
 
@@ -253,21 +253,23 @@ public class EnergyHarnessItem extends Item {
 
     @Override
     public void appendHoverText(ItemStack stack, Level level, List<Component> tooltip, TooltipFlag flag) {
-        tooltip.add(Component.literal(targetTier == 0
-                        ? "§7能量系统的入口：装上后能量武器改吃电量，不再消耗实体弹药"
-                        : "§7把挂带升到下一级")
+        tooltip.add(targetTier == 0 ? net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.harness.entry") : net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.harness.upgrade_next")
                 .withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.literal(String.format("电量 %d / %d RF",
-                        getStored(stack), capacity()))
+        tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.harness.charge", getStored(stack), capacity())
                 .withStyle(ChatFormatting.GREEN));
-        tooltip.add(Component.literal("§e需要储电模块供能§7：充电台 / 电容 / 电池 / 能量立方")
+        tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.harness.needs_power")
                 .withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.literal("§8它的电来自那些模块，自己不会发电")
+        tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.harness.no_generation")
                 .withStyle(ChatFormatting.DARK_GRAY));
-        tooltip.add(Component.literal("右键接上§c物品消耗§7，等级记在身上；必须按顺序升级")
+        // 2026-12-23：这两条划掉的旧说明在 r6 搬语言文件时漏掉了，按原样补回来
+        tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.harness.shortout.1")
+                .withStyle(ChatFormatting.GRAY, ChatFormatting.STRIKETHROUGH));
+        tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.harness.shortout.2")
+                .withStyle(ChatFormatting.GRAY, ChatFormatting.STRIKETHROUGH));
+        tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.harness.how_to")
                 .withStyle(ChatFormatting.DARK_GRAY));
         for (String line : FLAVOR[Math.max(0, Math.min(targetTier, 4))]) {
-            tooltip.add(Component.literal(line).withStyle(ChatFormatting.WHITE));
+            tooltip.add(Component.translatable(line).withStyle(ChatFormatting.WHITE));
         }
     }
 }

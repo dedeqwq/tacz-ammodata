@@ -35,6 +35,11 @@ public final class AmmoCrateData {
         INTERMEDIATE("中级"),
         ADVANCED("高级");
 
+        /** 给玩家看的箱子档位名（走 lang：crate.tacz_ammodata.<名>） */
+        public net.minecraft.network.chat.MutableComponent displayNameComponent() {
+            return net.minecraft.network.chat.Component.translatable("crate.tacz_ammodata." + name().toLowerCase(java.util.Locale.ROOT));
+        }
+
         public final String displayName;
 
         Tier(String displayName) {
@@ -50,14 +55,29 @@ public final class AmmoCrateData {
             };
         }
 
-        /** 这档箱子收不收这一类 */
+        /**
+         * 这档箱子收不收这一类（2026-12-19 主人定的规矩）：
+         *   初级 = 手枪 / 冲锋枪 / 霰弹
+         *   中级 = 初级那三类 + 步枪 + 射手步枪
+         *   高级 = 全部
+         * 特殊枪那条池子不是 {@link AmmoCategory}，另看 {@link #feedsSpecialPool()}。
+         */
         public boolean allows(AmmoCategory c) {
             return switch (this) {
-                case BASIC -> c == AmmoCategory.PISTOL || c == AmmoCategory.SMG;
-                case INTERMEDIATE -> c == AmmoCategory.PISTOL || c == AmmoCategory.SMG
-                        || c == AmmoCategory.RIFLE || c == AmmoCategory.SHOTGUN;
+                case BASIC -> c == AmmoCategory.PISTOL || c == AmmoCategory.SMG
+                        || c == AmmoCategory.SHOTGUN;
+                case INTERMEDIATE -> BASIC.allows(c)
+                        || c == AmmoCategory.RIFLE || c == AmmoCategory.DMR;
                 case ADVANCED -> true;   // 全部（能量弹本来就不进表）
             };
+        }
+
+        /**
+         * 这档箱子的「全部补满」能不能顺手给特殊枪那条池子补点
+         * （2026-12-19 主人定：中级起才有）。初级箱只管它那三类，喂饱了也不把零头分给特殊池。
+         */
+        public boolean feedsSpecialPool() {
+            return this != BASIC;
         }
     }
 

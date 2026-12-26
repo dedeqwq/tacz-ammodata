@@ -35,6 +35,8 @@ public final class PlayerJoinSync {
         if (Config.autoRefillOnSpawn) {
             AmmoDataStore.initIfNeeded(player);
         }
+        // 2026-12-19：老档补「射手步枪」这一类（主人定：等级从基础起步、弹药给满基础容量）
+        AmmoDataStore.migrateCategoriesIfNeeded(player);
         // 2026-11-19：容量倍率调小后，存量可能超过新上限，进来先夹一次
         // （只削不补，不会免费发弹药）
         AmmoDataStore.clampAllToCapacity(player);
@@ -136,7 +138,11 @@ public final class PlayerJoinSync {
                 EnergyStore.stripTier(energy);
             } else if (!keepStored) {
                 EnergyStore.stripEnergy(energy);
-                // 2026-12-08：特殊池也是存量，跟电量一个规矩
+            }
+            // 2026-12-08：特殊池也是存量，跟电量一个规矩
+            // 2026-12-26 修：原来挂在上面那个 else if 里，keepTier=false 时整段跳过、池子原样带走。
+            //   等级和存量各清各的，这里单独按 keepStored 判。
+            if (!keepStored) {
                 SpecialPool.strip(energy);
             }
             if (!Config.keepNanoOnDeath) {

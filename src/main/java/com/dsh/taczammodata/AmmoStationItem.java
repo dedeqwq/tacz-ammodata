@@ -39,12 +39,9 @@ public class AmmoStationItem extends Item {
             if (player instanceof ServerPlayer sp) {
                 AmmoNetwork.syncAll(sp);
             }
-            player.displayClientMessage(Component.literal(
-                            added > 0
-                                    ? String.format("§a灌满 %d 个补给包（每个 +%d 弹药点）", off.getCount(), added)
-                                    : pack.isFull(off)
-                                            ? "§7已经满了"
-                                            : "§7铁罐必须把里面的弹药完全用完，才能重新封装"), true);
+            // 2026-12-19 修：lang 里的 § 颜色码管不到占位符后面的字，灌满那条的颜色在这儿给
+            player.displayClientMessage(added > 0 ? net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.station_tool.packs_filled", off.getCount(), added)
+                    .withStyle(net.minecraft.ChatFormatting.GREEN) : pack.isFull(off) ? net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.station_tool.full") : net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.station_tool.tin_must_empty"), true);
             player.getCooldowns().addCooldown(this, Config.stationCooldownTicks);
             return InteractionResultHolder.success(stack);
         }
@@ -71,8 +68,8 @@ public class AmmoStationItem extends Item {
                     spAdded, SpecialPool.get(player), spCap);
         }
         if (spAdded > 0) {
-            player.displayClientMessage(Component.literal(String.format(
-                    "§a已补满 %d 类弹药表", filled)), true);
+            player.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.station_tool.refilled_tables", filled)
+                    .withStyle(net.minecraft.ChatFormatting.GREEN), true);
         } else {
             player.displayClientMessage(
                     Component.translatable("msg.tacz_ammodata.station_filled",
@@ -89,14 +86,14 @@ public class AmmoStationItem extends Item {
         tooltip.add(Component.translatable("tooltip.tacz_ammodata.station.2"));
         // 2026-12-10：便携版本身不会炸，殉爆关掉后更不该挂恐吓文案
         if (Config.stationExplosionDisabled()) {
-            tooltip.add(Component.literal("§b爆破配置已关闭 —— 不会殉爆")
+            tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.station_tool.blast_off")
                     .withStyle(ChatFormatting.AQUA));
         } else {
             tooltip.add(Component.translatable("tooltip.tacz_ammodata.station.3"));
         }
-        tooltip.add(Component.literal("§7你手里拿的就是推荐的那款：随身补，不用摆放")
+        tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.station_tool.is_portable")
                 .withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.literal("§c§m但我还是想放个箱子在地上试试")
+        tooltip.add(net.minecraft.network.chat.Component.translatable("tooltip.tacz_ammodata.station_tool.still_curious")
                 .withStyle(ChatFormatting.RED));
     }
 }

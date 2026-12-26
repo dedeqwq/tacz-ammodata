@@ -88,35 +88,31 @@ public class AmmoStationBlock extends Block implements EntityBlock {
                             @javax.annotation.Nullable net.minecraft.world.entity.LivingEntity placer,
                             ItemStack stack) {
         super.setPlacedBy(level, pos, state, placer, stack);
-        // 2026-12-10 主人定：这方块就叫「创造弹药箱」，不管谁在哪个模式放下，一律算创造台。
-        //   以前只有创造模式放的才算，生存放的 points=0 →
-        //     ① 右键补弹被「台子里没有弹药点了」挡住（隐性 bug）
-        //     ② 被苦力怕/火焰烤时威力 = 4 + 0/500 = 4，跟 TNT 一样（主人说的「威力好少」）
-        //   现在统一成创造台：补弹无限、殉爆按 creativeExplosionPower。
-        //   不想要核弹请关 tuning.station.detonate。
+        // 创造模式玩家放下的台子记一笔：补弹不扣点，殉爆按 creativeExplosionPower。
+        // 2026-12-14 主人定：只有创造模式放的才算创造台，生存放的按台内点数走。
+        //   12-10 曾改成「谁放的都算」，12-14 撤回。
+        //   ⚠️ 12-10 那版 jar 存过的老箱子，CreativePlaced 已经被写成 true，
+        //   读档照旧认它是创造台；想让它回到点数制，挖了重放。
         if (!level.isClientSide() && level.getBlockEntity(pos) instanceof AmmoStationBlockEntity be) {
-            be.setCreativePlaced(true);
+            be.setCreativePlaced(placer instanceof Player player && player.isCreative());
         }
     }
 
     /**
-     * 被爆炸波及 —— 这里是**唯一**能在方块消失前拿到它的钩子（2026-11-16 三次整改后定稿）。
+     * 被爆炸波及 —— 2026-12-26 从 wasExploded 换到 onBlockExploded（弹药箱同一个修法）。
      *
-     * MC 在 Explosion#finalizeExplosion 里逐个方块调用这个方法，
-     * 此时 BlockEntity 还在，参数直接给 BlockPos 和 Explosion。
-     *
-     * 详细比较（为什么不用 ExplosionEvent.Detonate / Start）见
-     * {@link StationHazardHandler} 的类注释。
+     * Forge 的 IForgeBlock#onBlockExploded 是先 setBlock(AIR) 再调 wasExploded，
+     * 在 wasExploded 里 getBlockEntity(pos) 永远是 null，11-16 加的判空等于把殉爆关掉了。
+     * 这个入口方块实体还在，威力在这里读。
      */
     @Override
-    public void wasExploded(Level level, BlockPos pos, net.minecraft.world.level.Explosion explosion) {
-        super.wasExploded(level, pos, explosion);
-        if (level.isClientSide()) {
-            return;
-        }
-        if (level.getBlockEntity(pos) instanceof AmmoStationBlockEntity be) {
+    public void onBlockExploded(BlockState state, Level level, BlockPos pos,
+                                net.minecraft.world.level.Explosion explosion) {
+        if (!level.isClientSide()
+                && level.getBlockEntity(pos) instanceof AmmoStationBlockEntity be) {
             StationHazardHandler.onStationCaughtInExplosion(level, pos, explosion, be);
         }
+        super.onBlockExploded(state, level, pos, explosion);
     }
 
     @Override
@@ -134,7 +130,9 @@ public class AmmoStationBlock extends Block implements EntityBlock {
             return InteractionResult.SUCCESS;
         }
 
-        ItemStack held = player.getMainHandItem();
+        // 2026-12-26 修：原来写死 getMainHandItem()，副手拿子弹右键会掉进「补满」分支，
+        //   台里的点被花掉、子弹没存进去。和 AmmoCrateBlock.useFront 12-09 修的是同一个错。
+        ItemStack held = player.getItemInHand(hand);
 
         // ===== 手持 TaCZ 子弹右键 → 存进台子（1 发 = 该口径的弹药点）=====
         var ammo = com.tacz.guns.api.item.IAmmo.getIAmmoOrNull(held);
@@ -147,9 +145,7 @@ public class AmmoStationBlock extends Block implements EntityBlock {
             int gain = rounds * weight;
             int added = station.addPoints(gain);
             if (added <= 0) {
-                player.displayClientMessage(Component.literal(String.format(
-                        "§c台子满了（%d / %d 点），子弹没动",
-                        station.getPoints(), station.capacity()))
+                player.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.station.station_full", station.getPoints(), station.capacity())
                         .withStyle(net.minecraft.ChatFormatting.RED), true);
                 return InteractionResult.SUCCESS;
             }
@@ -159,9 +155,7 @@ public class AmmoStationBlock extends Block implements EntityBlock {
                 // 2026-11-17 修（零头白得刷点）：addPoints 已经把 added 写进台子了，
                 // 但一发都扣不出来 → 必须把这部分点数退回去，否则反复右键能一点一点刷满。
                 station.setPoints(station.getPoints() - added);
-                player.displayClientMessage(Component.literal(String.format(
-                        "§c台子快满了（%d / %d 点），这一发都塞不下",
-                        station.getPoints(), station.capacity()))
+                player.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.station.station_tight", station.getPoints(), station.capacity())
                         .withStyle(net.minecraft.ChatFormatting.RED), true);
                 return InteractionResult.SUCCESS;
             }
@@ -175,9 +169,9 @@ public class AmmoStationBlock extends Block implements EntityBlock {
                 station.setPoints(station.getPoints() - (added - credited));
             }
             held.shrink(consumed);
-            player.displayClientMessage(Component.literal(String.format(
-                    "§a存入 %d 发（+%d 弹药点，台内共 %d / %d）",
-                    consumed, credited, station.getPoints(), station.capacity())), true);
+            // 2026-12-19 修：lang 里的 § 颜色码管不到占位符后面的字，整条的颜色在这儿给（搬进 lang 之前就是这样）
+            player.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.station.deposited", consumed, credited, station.getPoints(), station.capacity())
+                    .withStyle(net.minecraft.ChatFormatting.GREEN), true);
             return InteractionResult.SUCCESS;
         }
 
@@ -190,35 +184,47 @@ public class AmmoStationBlock extends Block implements EntityBlock {
         if (held.getItem() instanceof EmergencyPackItem pack) {
             int added = pack.fillFull(held);
             if (added > 0) {
-                player.displayClientMessage(Component.literal(String.format(
-                        "§a灌满 %d 个补给包（每个 +%d 弹药点）", held.getCount(), added)), true);
+                player.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.station.packs_filled", held.getCount(), added)
+                        .withStyle(net.minecraft.ChatFormatting.GREEN), true);
             } else if (pack.isFull(held)) {
-                player.displayClientMessage(Component.literal("§7已经满了")
+                player.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.station.full")
                         .withStyle(net.minecraft.ChatFormatting.GRAY), true);
             } else {
-                player.displayClientMessage(Component.literal("§7铁罐必须把里面的弹药完全用完，才能重新封装")
+                player.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.station.tin_must_empty")
                         .withStyle(net.minecraft.ChatFormatting.GRAY), true);
             }
             return InteractionResult.SUCCESS;
         }
 
-        // ===== 默认：一键补满全部 =====
-        // 2026-12-10 主人定：这方块就叫「创造弹药箱」，那它**永远是创造台** ——
-        //   生存模式放下来的也是。不管谁放的、谁用的，一律不扣点、不看台内点数。
-        //   （以前是「创造模式放的才无限，生存放的初始 0 点」，主人说这叫隐性 bug）
-        //   既然恒无限，点数机制在这条路径上彻底不参与：不读、不扣、不校验。
-        int spent = AmmoDataStore.refillAllWithBudget(player, Integer.MAX_VALUE);
+        // ===== 默认：一键补满全部（点数制：从台内扣）=====
+        // 2026-11-09 主人要求：创造台对谁都无限 —— 创造模式放的台子一律不扣点，
+        // 创造模式玩家操作普通台也不扣。
+        // 2026-12-14 主人定：生存模式放下的不算创造台，按台内点数扣（撤回 12-10 的「恒无限」）。
+        boolean infinite = player.isCreative() || station.isCreativePlaced();
+        int budget = infinite ? Integer.MAX_VALUE : station.getPoints();
+        if (budget <= 0) {
+            player.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.station.no_points")
+                    .withStyle(net.minecraft.ChatFormatting.RED), true);
+            return InteractionResult.SUCCESS;
+        }
+
+        int spent = AmmoDataStore.refillAllWithBudget(player, budget);
+        if (!infinite) {
+            station.setPoints(station.getPoints() - spent);
+        }
 
         // ===== 特殊池（能量枪那 11 条口径）=====
         // 2026-12-08 修（主人：「创造弹药箱依旧没法右键」）。
-        //   上面这行只补 7 类**实体弹药表**，特殊池一点不碰。
-        //   于是：7 类表早就满了 → spent 恒为 0 → 台子看起来「右键没反应」，
+        //   上面只补 8 类**实体弹药表**，特殊池一点不碰。
+        //   于是：8 类表早就满了 → spent 恒为 0 → 台子看起来「右键没反应」，
         //   手里的能量枪照样打不动（特殊池还在一点点往下掉）。
         //   创造台对谁都无限，顺手把隐藏池也拉满，这才是主人要的「一键补满」。
+        // 2026-12-14：只有创造台（或创造模式玩家）才免费拉满特殊池。
+        //   生存放的台子按点数走，特殊池不白给（弹药箱补特殊池也是 1:1 扣点的）。
         int spCap = SpecialPool.capacity();
         int spBefore = SpecialPool.getOrInit(sp);
         int spAdded = 0;
-        if (Config.specialCrateFill && spBefore < spCap) {
+        if (infinite && Config.specialCrateFill && spBefore < spCap) {
             SpecialPool.set(sp, spCap);
             spAdded = spCap - spBefore;
         }
@@ -226,17 +232,20 @@ public class AmmoStationBlock extends Block implements EntityBlock {
         AmmoNetwork.syncAll(sp);
 
         if (Config.logReload) {
-            TaczAmmoData.LOGGER.info("[弹药台] 玩家 {} 补满弹药表（创造台·不扣点），补了 {} 点，特殊池 +{} → {}/{}",
-                    player.getName().getString(), spent,
-                    spAdded, SpecialPool.get(sp), spCap);
+            TaczAmmoData.LOGGER.info("[弹药台] 玩家 {} 补满弹药表（{}），补了 {} 点，特殊池 +{} → {}/{}",
+                    player.getName().getString(),
+                    infinite ? "创造台·不扣点" : "扣台内点数，剩 " + station.getPoints(),
+                    spent, spAdded, SpecialPool.get(sp), spCap);
         }
         // 2026-12-08 主人定：文案不主动提特殊池，玩家视角只有「弹药够了没有」。
-        // 2026-12-10：创造台不扣点，所以文案不再写「消耗 N 弹药点」。
+        // 2026-12-14：生存台按点数扣，文案把消耗和剩余写回去；创造台仍然不扣点。
         if (spent > 0 || spAdded > 0) {
-            player.displayClientMessage(Component.literal(
-                    "§a已补满（创造台 · 不扣点）"), true);
+            // 2026-12-19 修：扣点那条带占位符，§a 管不到后面的字，整条的颜色在这儿给
+            player.displayClientMessage(infinite ? net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.station.refilled_free")
+                    : net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.station.refilled_paid", spent, station.getPoints())
+                            .withStyle(net.minecraft.ChatFormatting.GREEN), true);
         } else {
-            player.displayClientMessage(Component.literal("§7弹药都是满的")
+            player.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.tacz_ammodata.station.ammo_full")
                     .withStyle(net.minecraft.ChatFormatting.GRAY), true);
         }
 

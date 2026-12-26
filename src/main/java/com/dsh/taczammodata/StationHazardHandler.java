@@ -28,13 +28,17 @@ import org.jetbrains.annotations.Nullable;
  *    而 Explosion 的 radius 字段是 private final，没有 getter，
  *    要读它就得写 accesstransformer。
  *
- * ③ {@code Block#wasExploded(Level, BlockPos, Explosion)}（**最终方案**）：
- *    MC 在 finalizeExplosion 里**逐个方块**调用它，此时 BlockEntity 还在，
- *    参数直接给 BlockPos + Explosion，不需要任何反射或 AT。
- *    这是唯一"在方块消失前、且知道是哪个方块"的干净钩子。
+ * ③ {@code Block#wasExploded(Level, BlockPos, Explosion)}（11-09 的方案，**已作废**）：
+ *    当时以为调用它时 BlockEntity 还在。12-26 反编译 Forge 47.4.28 的
+ *    IForgeBlock#onBlockExploded 才看清：它是先 setBlock(AIR)、再调 wasExploded ——
+ *    实体在 wasExploded 里永远拿不到（11-16 那次「空气上读 facing 崩」也是这个原因）。
+ *
+ * ④ {@code IForgeBlock#onBlockExploded(state, level, pos, explosion)}（**12-26 起的方案**）：
+ *    这才是 Forge 这个钩子的入口，方块、方块实体、BlockState 都还在。
+ *    延时任务里那句「实体不在就放弃」也一起删了 —— 原爆炸本来就会把方块清掉，留着它殉爆永远不炸。
  *
  * ===== 为什么要延迟一 tick =====
- * wasExploded 是在 Explosion#finalizeExplosion 的遍历中间被调用的，
+ * 钩子是在 Explosion#finalizeExplosion 的遍历中间被调用的，
  * 在那个调用栈里再 level.explode() 会造成嵌套爆炸 + ConcurrentModification。
  * 所以先记下来，用 server.execute 推到本 tick 结束后统一处理。
  */
@@ -44,7 +48,7 @@ public final class StationHazardHandler {
     }
 
     /**
-     * 由 {@link AmmoStationBlock#wasExploded} 调用。
+     * 由 {@link AmmoStationBlock#onBlockExploded} 调用。
      *
      * @param be 被波及的台子方块实体（调用方已确认非 null）
      */
@@ -53,6 +57,10 @@ public final class StationHazardHandler {
                                                   Explosion explosion,
                                                   AmmoStationBlockEntity be) {
         if (level.isClientSide() || be == null) {
+            return;
+        }
+        // 2026-12-26：总开关也要看（和弹药箱的 HazardUtil.chainDetonate 对齐，以前这条路漏了）
+        if (!Config.hazardEnabled || be.explosionPower() <= 0.0F) {
             return;
         }
         // 2026-12-10 主人定：苦力怕/火箭弹炸到台子**不跟着殉爆**（默认关），
@@ -71,11 +79,7 @@ public final class StationHazardHandler {
         float power = be.explosionPower();
 
         server.execute(() -> {
-            // 这一 tick 里可能已经被别的爆炸带走了
-            if (!(level.getBlockEntity(target) instanceof AmmoStationBlockEntity)) {
-                return;
-            }
-            // 2026-12-10 发布清理：降到 debug
+            // 原爆炸已经把台子清掉了（本来就该这样），这里不查方块实体，到点直接炸
             TaczAmmoData.LOGGER.debug("[弹药台] {} 被爆炸波及，殉爆（威力 {}）", target, power);
             level.removeBlock(target, false);
             level.explode(null,
