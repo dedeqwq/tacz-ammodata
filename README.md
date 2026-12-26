@@ -179,7 +179,7 @@ TaCZ 的枪很好用，但**弹药管理**这一块基本是空白的：
 
 | 渠道 | 状态 | 链接 |
 | --- | --- | --- |
-| GitHub Releases | ⏳ v1.2.0-beta 待发布 | <https://github.com/dedeqwq/tacz-ammodata/releases> |
+| GitHub Releases | ✅ v1.2.0-beta（2026-12-26） | <https://github.com/dedeqwq/tacz-ammodata/releases/latest> |
 | Modrinth | ⏳ 审核中 | 过审后补链接 |
 
 ---
